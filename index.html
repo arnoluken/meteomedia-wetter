@@ -3,167 +3,125 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Vorhersagediagramm — Open-Meteo</title>
-  <link rel="stylesheet" href="style.css">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <meta name="theme-color" content="#eef2f5">
+  <title>Vorhersagediagramm</title>
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
   <div id="app">
-    <!-- Header -->
-    <div class="header">
-      <span class="header-info" id="header-info">
-        <b>Vorhersagediagramm</b> für die Station <b id="station-name">—</b> vom <span id="header-date">—</span> Uhr (alle Zeiten in MEZ)
-      </span>
-      <span class="header-logo">Open-Meteo</span>
-    </div>
-
-    <!-- Orts-Suche (kompakt im Header-Bereich) -->
-    <div class="search-bar">
-      <label for="search-input">Station:</label>
-      <input type="text" id="search-input" placeholder="Ort eingeben…" autocomplete="off">
-      <span id="loading-indicator">Laden…</span>
-      <div class="forecast-range">
-        <button class="range-btn" data-days="1">1</button>
-        <button class="range-btn" data-days="2">2</button>
-        <button class="range-btn active" data-days="4">4</button>
-        <button class="range-btn" data-days="7">7</button>
-        <button class="range-btn" data-days="15">15 Tage</button>
+    <!-- Kopf: Ort, Zeitraum, Stand -->
+    <header class="topbar">
+      <div class="station">
+        <label class="sr-only" for="search-input">Ort suchen</label>
+        <input type="search" id="search-input" placeholder="Ort suchen" autocomplete="off" spellcheck="false" enterkeyhint="search">
+        <div id="search-results" role="listbox" aria-label="Orte"></div>
       </div>
-      <div id="search-results"></div>
-    </div>
+      <div class="forecast-range" role="group" aria-label="Vorhersagezeitraum">
+        <button type="button" class="range-btn" data-days="1">1</button>
+        <button type="button" class="range-btn" data-days="2">2</button>
+        <button type="button" class="range-btn active" data-days="4">4</button>
+        <button type="button" class="range-btn" data-days="7">7</button>
+        <button type="button" class="range-btn" data-days="15">15</button>
+        <span class="range-unit">Tage</span>
+      </div>
+      <p class="meta" id="meta">Vorhersage wird geladen …</p>
+    </header>
 
-    <!-- Zusatzzeile wie im Original: Empfind.KP Minimum -->
-    <div class="sub-header">
-      <span class="sub-header-label">Empfind./KP-</span>
-      <span class="sub-header-label">Temperatur-Minimum</span>
-    </div>
+    <!-- Ablesezeile: Werte der aktuellen oder angetippten Stunde -->
+    <section class="readout" id="readout" aria-label="Werte der gewählten Stunde">
+      <div class="ro-main">
+        <span class="ro-icon" id="ro-icon"></span>
+        <span class="ro-temp" id="ro-temp">–</span>
+        <span class="ro-desc" id="ro-desc"></span>
+        <span class="ro-when">
+          <span id="ro-when-text"></span>
+          <button type="button" class="ro-reset" id="ro-reset" hidden>Jetzt</button>
+        </span>
+      </div>
+      <p class="ro-details" id="ro-details"></p>
+    </section>
 
-    <!-- Scrollbarer Diagramm-Bereich -->
+    <!-- Diagramm: alle Zeilen teilen dieselbe Zeitachse -->
     <div class="diagram-scroll" id="diagram-scroll">
-      <div class="diagram-inner" id="diagram-inner">
-        <!-- Full-height day separator overlay -->
-        <div class="day-sep-overlay-container" id="day-sep-overlay"></div>
+      <div class="diagram-inner" id="diagram-inner" tabindex="0"
+           aria-label="Vorhersagediagramm. Antippen oder Pfeiltasten wählen eine Stunde.">
 
-        <!-- Tagesleiste -->
-        <div class="time-axis" id="day-axis">
-          <div class="time-axis-label"></div>
-          <div class="time-axis-days" id="day-labels"></div>
+        <div class="row axis axis-days">
+          <div class="scale"></div>
+          <div class="track" id="day-labels"></div>
+        </div>
+        <div class="row axis axis-hours">
+          <div class="scale"><span class="axis-unit">Uhr</span></div>
+          <div class="track" id="hour-labels"></div>
         </div>
 
-        <!-- Stundenleiste -->
-        <div class="time-axis-hours" id="hour-axis">
-          <div class="time-axis-label"></div>
-          <div class="time-axis-hours-container" id="hour-labels"></div>
+        <section class="panel" id="panel-temp">
+          <h2 class="caption"><span class="cap">Temperatur in °C
+            <span class="legend"><i class="key key-temp"></i>Luft <i class="key key-feel"></i>gefühlt</span></span></h2>
+          <div class="row"><div class="scale" id="temp-scale"></div><div class="track" id="temp-track"></div></div>
+        </section>
+
+        <section class="panel" id="panel-weather">
+          <h2 class="caption"><span class="cap">Wetter <span class="legend" id="weather-note"></span></span></h2>
+          <div class="row"><div class="scale"></div><div class="track" id="weather-track"></div></div>
+        </section>
+
+        <section class="panel" id="panel-wind">
+          <h2 class="caption"><span class="cap">Wind in Knoten
+            <span class="legend"><i class="key key-wind"></i>Mittel <i class="key key-gust"></i>Böen</span></span></h2>
+          <div class="row row-arrows"><div class="scale"></div><div class="track" id="wind-arrows"></div></div>
+          <div class="row row-plot"><div class="scale" id="wind-scale"></div><div class="track" id="wind-track"></div></div>
+        </section>
+
+        <section class="panel" id="panel-prob">
+          <h2 class="caption"><span class="cap">Niederschlagswahrscheinlichkeit in %</span></h2>
+          <div class="row"><div class="scale" id="prob-scale"></div><div class="track" id="prob-track"></div></div>
+        </section>
+
+        <section class="panel" id="panel-precip">
+          <h2 class="caption"><span class="cap">Niederschlag in mm pro Stunde <span class="legend" id="precip-note"></span></span></h2>
+          <div class="row"><div class="scale" id="precip-scale"></div><div class="track" id="precip-track"></div></div>
+        </section>
+
+        <section class="panel" id="panel-snow" hidden>
+          <h2 class="caption"><span class="cap">Neuschnee in cm pro Stunde <span class="legend" id="snow-note"></span></span></h2>
+          <div class="row"><div class="scale" id="snow-scale"></div><div class="track" id="snow-track"></div></div>
+        </section>
+
+        <section class="panel" id="panel-sun">
+          <h2 class="caption"><span class="cap">Sonne: Direktstrahlung in W/m²</span></h2>
+          <div class="row"><div class="scale" id="sun-scale"></div><div class="track" id="sun-track"></div></div>
+        </section>
+
+        <section class="panel" id="panel-cloud">
+          <h2 class="caption"><span class="cap">Bewölkung in %</span></h2>
+          <div class="row"><div class="scale" id="cloud-scale"></div><div class="track" id="cloud-track"></div></div>
+        </section>
+
+        <section class="panel" id="panel-press">
+          <h2 class="caption"><span class="cap">Luftdruck auf Meereshöhe in hPa</span></h2>
+          <div class="row"><div class="scale" id="press-scale"></div><div class="track" id="press-track"></div></div>
+        </section>
+
+        <div class="row axis axis-hours axis-bottom">
+          <div class="scale"><span class="axis-unit">Uhr</span></div>
+          <div class="track" id="hour-labels-bottom"></div>
         </div>
 
-        <!-- Panel 1: Temperatur -->
-        <div class="panel panel-temperature">
-          <div class="panel-label">
-            <b>Temperatur</b>
-            <span style="font-size:8px;"><span style="color:#cc0000;">—</span> Temperatur °C</span>
-            <span style="font-size:8px;"><span style="color:#0066aa;">---</span> Empf./KP-Temp. °C</span>
-          </div>
-          <div class="panel-content" id="temp-panel">
-            <canvas id="temp-chart" class="temp-canvas"></canvas>
-          </div>
+        <!-- Jetzt-Linie und Ablese-Cursor über alle Zeilen -->
+        <div class="cursor-layer" id="cursor-layer" aria-hidden="true">
+          <div class="now-line" id="now-line" hidden></div>
+          <div class="cursor-line" id="cursor-line"></div>
         </div>
-
-        <!-- Panel 2: Wetter-Symbole -->
-        <div class="panel panel-weather">
-          <div class="panel-label"><b>Wetter</b></div>
-          <div class="panel-content" id="weather-panel"></div>
-        </div>
-
-        <!-- Panel 3: Wind (Text: Richtung + km/h) -->
-        <div class="panel panel-wind">
-          <div class="panel-label">
-            <b>Wind</b>
-            <span>Richtung + kn</span>
-          </div>
-          <div class="panel-content" id="wind-panel"></div>
-        </div>
-
-        <!-- Panel 3b: Wind-Diagramm (Geschwindigkeit) -->
-        <div class="panel panel-wind-chart">
-          <div class="panel-label">
-            <b>Windstärke</b>
-            <span>kn</span>
-          </div>
-          <div class="panel-content" id="wind-chart-panel">
-            <canvas id="wind-chart" class="wind-chart-canvas"></canvas>
-          </div>
-        </div>
-
-        <!-- Panel 4: Niederschlagswahrscheinlichkeit -->
-        <div class="panel panel-precip-prob">
-          <div class="panel-label">
-            <b>NiederschlagsWS</b>
-            <span>in %</span>
-          </div>
-          <div class="panel-content" id="precip-prob-panel"></div>
-        </div>
-
-        <!-- Panel 5: Niederschlag -->
-        <div class="panel panel-precipitation">
-          <div class="panel-label">
-            <b>Niederschlag</b>
-            <span>in mm</span>
-          </div>
-          <div class="panel-content" id="precip-panel"></div>
-        </div>
-
-        <!-- Panel: Schneefall -->
-        <div class="panel panel-snowfall">
-          <div class="panel-label">
-            <b>Schneefall</b>
-            <span>in cm/h</span>
-          </div>
-          <div class="panel-content" id="snowfall-panel"></div>
-        </div>
-
-        <!-- Panel 6: Sonnenschein (Direktstrahlung) -->
-        <div class="panel panel-sunshine">
-          <div class="panel-label">
-            <b>Sonnenschein</b>
-            <span>W/m²</span>
-          </div>
-          <div class="panel-content" id="sunshine-panel"></div>
-        </div>
-
-        <!-- Panel 6: Bewölkung -->
-        <div class="panel panel-clouds">
-          <div class="panel-label">
-            <b>Bewölkung</b>
-            <span>in %</span>
-          </div>
-          <div class="panel-content" id="clouds-panel"></div>
-        </div>
-
-        <!-- Panel 7: Luftdruck -->
-        <div class="panel panel-pressure">
-          <div class="panel-label">
-            <b>Luftdruck</b>
-            <span>in hPa</span>
-          </div>
-          <div class="panel-content" id="pressure-panel">
-            <canvas id="pressure-chart" class="pressure-canvas"></canvas>
-          </div>
-        </div>
-
-        <!-- Stundenleiste unten -->
-        <div class="time-axis-hours" id="hour-axis-bottom">
-          <div class="time-axis-label"></div>
-          <div class="time-axis-hours-container" id="hour-labels-bottom"></div>
-        </div>
-
       </div>
     </div>
 
-    <!-- Footer -->
-    <div class="footer">Daten: open-meteo.com</div>
+    <footer class="footer">
+      Wetterdaten: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)
+    </footer>
   </div>
 
-  <script src="weather-icons.js"></script>
-  <script src="app.js"></script>
+  <script src="weather-icons.js?v=2"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>

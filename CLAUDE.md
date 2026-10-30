@@ -4,50 +4,51 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-German-language weather forecast visualization web app. Pure static HTML/CSS/JS — no build system, no framework, no package.json.
+German-language weather forecast visualization web app (meteogram in the style of the Meteomedia "Vorhersagediagramm", reference screenshot `526222703-….png`). Pure static HTML/CSS/JS — no build system, no framework, no package.json, no external libraries.
 
 ## How to Run
 
-Serve files with any static HTTP server (e.g. `python -m http.server`). No install or build step needed. Open `index.html` in browser.
+Serve files with any static HTTP server (e.g. `py -m http.server 8765`). `.claude/launch.json` has the config `wetterapp` for the browser preview. No install or build step needed.
+
+Browser caching: `python -m http.server` sends old `Last-Modified` headers, so browsers keep stale JS/CSS for weeks. `index.html` loads `style.css?v=N`, `app.js?v=N`, `weather-icons.js?v=N` — **bump `v` on every change** that ships.
 
 ## Architecture
 
 **Files:**
-- `index.html` — Single-page layout with 10 stacked panels (temperature, weather symbols, wind direction/speed, wind chart, precip probability, precipitation, snowfall, sunshine, cloud cover, pressure)
-- `app.js` — All application logic: API calls, rendering, chart management, state
-- `style.css` — Layout and responsive styling (CSS Grid/Flexbox, mobile breakpoint at 768px)
-- `weather-icons.js` — WMO weather code → emoji mapping + wind direction helpers (`degreesToArrow`, `degreesToDirection`)
-
-**External dependencies (CDN-loaded):**
-- Chart.js v4.4.7 for line/bar charts
+- `index.html` — Header (search, range buttons, meta line), sticky readout, diagram with axes + 9 panels (temperature, weather symbols, wind arrows + wind chart, precip probability, precipitation, snowfall, sun, clouds, pressure), cursor layer
+- `app.js` — API calls, parsing, SVG rendering, cursor/readout, interaction, state
+- `style.css` — Design tokens in `:root` (colors per measured quantity, row heights), mobile-first; breakpoints `max-width: 380px` and `min-width: 760px`
+- `weather-icons.js` — WMO code → German description + composed SVG symbol (`weatherIconSvg(code, isDay)`), `degreesToDirection()`, `windArrowSvg()`
 
 **APIs (no auth required):**
-- Open-Meteo Forecast API (`api.open-meteo.com/v1/forecast`) — hourly weather data
+- Open-Meteo Forecast API (`api.open-meteo.com/v1/forecast`) with `timezone=auto`, `wind_speed_unit=kn`, variables in `HOURLY_VARS`
 - Open-Meteo Geocoding API (`geocoding-api.open-meteo.com/v1/search`) — location search
 
 ## Key Concepts
 
-**Alignment system:** All panels share a common time axis. Positioning uses percentage-based `left: idx/N * 100%` where N = total forecast hours. Chart.js x-axis is configured with `min: -0.5, max: N-0.5` to align chart data points with the CSS grid columns.
+**One time axis (`geo.x`):** Hour index `i` sits at `x = (i + 0.5) · W / N` px of the track width. Every row (axes, symbols, curves, bars, cursor) uses this mapping and is positioned absolutely in px — never via content width/flex (that caused the old drifting weather icons and hour labels on phones). All `.track` elements share the same grid column, so they have identical left/width.
 
-**Two rendering patterns:**
-- **Chart.js panels** (temperature, wind chart, pressure): Use `<canvas>` elements, destroyed and recreated on each render. Y-axis and x-axis are hidden (`display: false`); scale labels are rendered as separate DOM overlays via `addScaleLeft()` (in panel-label) and `addScaleOverlayRight()` (inside panel-content).
-- **DOM bar panels** (precip probability, precipitation, snowfall, sunshine, clouds): Pure CSS bars using `flex: 1` per hour with percentage-based heights. Max value normalized via `niceBarMax()`.
+**Rendering:** Each panel's `.track` gets one SVG sized to the track (`prepareTrack()`); curves use a monotone cubic path (`smoothPath()`, no overshoot), bars are one `<path>`. Scales are DOM ticks in the sticky `.scale` column, positioned on their gridline (`renderScale()`). Re-render on width change (resize listener) — positions are in px.
 
-**Forecast range:** User selects 1, 2, 4, 7, or 15 days. Default is 4 days. 1/2/4-day fit viewport width; 7/15-day use scaled `minWidth` with horizontal scrolling. Icon/wind label interval adapts: 1h (1-day), 3h (2/4-day), 6h (7-day), 12h (15-day) via `getIconInterval()`.
+**Data semantics:** Open-Meteo amounts (precipitation, snowfall, direct radiation, precip probability) refer to the *preceding* hour → bar `i` spans `x(i-1)…x(i)`. Instant values (temperature, wind, pressure, cloud cover) are points at `x(i)`. Day separators are at exact midnight `x(i)` with `h === 0`.
 
-**Day separators:** Rendered as a single full-height overlay container (`#day-sep-overlay`) positioned above all panels (not per-panel). Hourly grid lines are added per-panel via `applyGrid()`.
+**Symbol windows:** `geo.step` (1/3/6/12/24 h) is chosen from px per hour (`SLOT_HOURS`, icon width) — not from the day count. `slotWindows()` splits the axis at full hours (multiples of step); a window `[a, b]` uses indices `a+1…b`. Weather icons (`pickWindowCode()`), wind arrows and the precipitation/snow sums all use these windows, so they line up with gridlines and bars.
 
-**Rendering flow:** `loadForecast()` → API fetch → `renderAll()` → individual panel renders + grid/axis/separator overlays.
+**Forecast range:** 1, 2, 4, 7, 15 days (default 4). Up to 4 days fit the width; 7/15 days scroll horizontally if narrower than `SCROLL_PX_PER_HOUR` (3.75 px/h). Scale column and panel captions are sticky on horizontal scroll.
 
-**State:** Global variables (`tempChart`, `pressureChart`, `windChart`, `forecastDays`, `currentLat/Lon/Name`, `dayBoundaryIndices`, `N`). No framework state management.
+**Cursor + readout:** `currentIndex()` = mouse hover ?? pinned (tap/click/arrow keys) ?? now. `refreshCursor()` moves the cursor band, the markers on the curves and fills the readout. Dashed now-line shows when the cursor is elsewhere. Without horizontal scrolling the diagram has `touch-action: pan-y`, so a horizontal finger drag scrubs.
 
-**Station search:** Input first filters `PRESET_STATIONS` (18 German/Austrian/Swiss cities), then falls back to geocoding API with 300ms debounce.
+**Time:** `timezone=auto` → station local time. Times are parsed from the strings (`parseLocalTime()`), not via the browser zone; "now" uses `utc_offset_seconds`. Zone label via `Intl` (`tzLabel()`: MEZ, MESZ, OEZ …).
+
+**State:** single `state` object (station, days, data, geo, pinned, hover, markers). Station + range persist in `localStorage` (`wetterapp.settings`, wrapped in try/catch).
+
+**Station search:** Focus shows all `PRESET_STATIONS` (18 German/Austrian/Swiss places), typing filters them, otherwise geocoding API with 300 ms debounce; Enter picks the first hit.
 
 ## Conventions
 
-- Language: German UI text, German timezone (`Europe/Berlin`)
+- Language: German UI text, everything spelled out (no "WS", "Empf./KP")
 - Default station: Hamburg
-- Wind speed displayed in knots (conversion factor `KMH_TO_KNOTS = 1/1.852`)
-- Chart animations disabled for performance
-- Panel labels are 100px wide (50px on mobile), sticky on horizontal scroll
-- Number formatting uses German locale (comma decimal separator) via `formatTickDE()`
+- Wind in knots (from the API), pressure reduced to sea level (`pressure_msl`)
+- Snow panel is hidden when the period has no snowfall
+- Number formatting via `fmtNum()` (German locale, real minus sign; pressure without thousands separator)
+- Colors only via CSS tokens/classes (`.line-*`, `.bar-*`, `.wx-*`), not inline in JS
