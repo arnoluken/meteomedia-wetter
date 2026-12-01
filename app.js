@@ -875,14 +875,16 @@ $('ro-reset').addEventListener('click', () => {
 // START
 // ============================================================
 
+// Breite des Diagramms beobachten, nicht das Fenster: Auch ein Tab, der
+// unsichtbar mit Breite 0 geladen wurde, zeichnet, sobald er Platz bekommt.
 let resizeTimer = null;
-window.addEventListener('resize', () => {
+new ResizeObserver(() => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
     // Nur bei geänderter Breite neu zeichnen (Mobil-Adressleiste ändert nur die Höhe)
     if ($('diagram-scroll').clientWidth !== state.lastWidth) render();
   }, 120);
-});
+}).observe($('diagram-scroll'));
 
 // Jetzt-Linie mitlaufen lassen; nach längerer Pause im Hintergrund neu laden
 setInterval(() => { if (state.data) refreshCursor(); }, 60 * 1000);
