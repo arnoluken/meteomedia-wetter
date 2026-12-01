@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#eef2f5">
   <title>Vorhersagediagramm</title>
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <div id="app">
@@ -14,6 +14,9 @@
       <div class="station">
         <label class="sr-only" for="search-input">Ort suchen</label>
         <input type="search" id="search-input" placeholder="Ort suchen" autocomplete="off" spellcheck="false" enterkeyhint="search">
+        <button type="button" class="locate-btn" id="locate-btn" title="Meinen Standort verwenden" aria-label="Meinen Standort verwenden">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="5.5"/><circle class="dot" cx="10" cy="10" r="2"/><path d="M10 1.5v3M10 15.5v3M1.5 10h3M15.5 10h3"/></svg>
+        </button>
         <div id="search-results" role="listbox" aria-label="Orte"></div>
       </div>
       <div class="forecast-range" role="group" aria-label="Vorhersagezeitraum">
@@ -40,6 +43,26 @@
       </div>
       <p class="ro-details" id="ro-details"></p>
     </section>
+
+    <!-- Regenradar: aufklappbar, lädt erst beim Öffnen -->
+    <details class="radar" id="radar-box">
+      <summary>Regenradar <span class="radar-src" id="radar-src"></span></summary>
+      <div class="radar-map" id="radar-map">
+        <div class="radar-base" id="radar-base"></div>
+        <div class="radar-layers" id="radar-layers"></div>
+        <div class="radar-marker" aria-hidden="true"></div>
+        <div class="radar-attrib">Karte © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</div>
+      </div>
+      <div class="radar-controls">
+        <button type="button" class="radar-play" id="radar-play" aria-label="Abspielen">▶</button>
+        <input type="range" id="radar-slider" min="0" max="0" value="0" aria-label="Radarzeit">
+        <span class="radar-time" id="radar-time"></span>
+        <span class="radar-zoom" role="group" aria-label="Kartenausschnitt">
+          <button type="button" data-zoom="nah">nah</button><button type="button" data-zoom="mittel">mittel</button><button type="button" data-zoom="weit">weit</button>
+        </span>
+      </div>
+      <p class="radar-note" id="radar-note"></p>
+    </details>
 
     <!-- Diagramm: alle Zeilen teilen dieselbe Zeitachse -->
     <div class="diagram-scroll" id="diagram-scroll">
@@ -121,7 +144,8 @@
     </footer>
   </div>
 
-  <script src="weather-icons.js?v=2"></script>
-  <script src="app.js?v=2"></script>
+  <script src="weather-icons.js?v=3"></script>
+  <script src="radar.js?v=3"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

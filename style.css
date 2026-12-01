@@ -91,7 +91,35 @@ button { font: inherit; color: inherit; }
 .station {
   position: relative;
   min-width: 0;
+  display: flex;
+  gap: 6px;
 }
+
+.locate-btn {
+  flex: none;
+  width: 38px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.locate-btn[hidden] { display: none; }
+.locate-btn:hover { background: var(--bar); }
+
+.locate-btn svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--ink-2);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.locate-btn .dot { fill: var(--c-precip); stroke: none; }
+.result-action { font-weight: 600; color: var(--c-precip); }
 
 #search-input {
   width: 100%;
@@ -261,6 +289,126 @@ button { font: inherit; color: inherit; }
 }
 
 .ro-k {
+  color: var(--ink-2);
+}
+
+/* --- Regenradar --- */
+.radar { border-bottom: 1px solid var(--rule); }
+
+.radar summary {
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.radar-src {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.radar-map {
+  position: relative;
+  height: 260px;
+  overflow: hidden;
+  background: #e8edf1;
+}
+
+.radar-base, .radar-layers, .radar-frame {
+  position: absolute;
+  inset: 0;
+}
+
+.radar-map img {
+  position: absolute;
+  max-width: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.radar-layers { opacity: 0.8; }
+.radar-frame[hidden] { display: none; }
+
+/* Ortsmarke in der Kartenmitte = Station */
+.radar-marker {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+.radar-attrib {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 1px 5px;
+  font-size: 10px;
+  color: var(--ink-2);
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.radar-attrib a { color: inherit; }
+
+.radar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 4px;
+}
+
+.radar-play {
+  flex: none;
+  width: 34px;
+  height: 30px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+
+#radar-slider {
+  flex: 1;
+  min-width: 60px;
+  accent-color: var(--ink);
+}
+
+.radar-time {
+  flex: none;
+  min-width: 96px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.radar-time.is-forecast { color: var(--c-precip); }
+
+.radar-zoom { display: flex; flex: none; }
+
+.radar-zoom button {
+  height: 30px;
+  padding: 0 7px;
+  border: 1px solid var(--rule);
+  background: #fff;
+  font-size: 12px;
+  cursor: pointer;
+  margin-left: -1px;
+}
+
+.radar-zoom button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.radar-zoom button:last-child { border-radius: 0 6px 6px 0; }
+.radar-zoom button.active { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+.radar-note {
+  padding: 0 12px 9px;
+  font-size: 11.5px;
   color: var(--ink-2);
 }
 
@@ -548,6 +696,11 @@ button { font: inherit; color: inherit; }
 
 .footer a { color: inherit; }
 
+/* --- Telefone: Ortsfeld mit Standort-Knopf bekommt eine eigene Zeile --- */
+@media (max-width: 519px) {
+  .topbar { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* --- Sehr schmale Telefone --- */
 @media (max-width: 380px) {
   :root { --scale-w: 32px; --icon: 18px; }
@@ -596,6 +749,8 @@ button { font: inherit; color: inherit; }
   }
 
   .readout { padding: 10px 16px; }
+  .radar-map { height: 340px; }
+  .radar summary, .radar-controls, .radar-note { padding-left: 16px; padding-right: 16px; }
 
   .ro-main { flex-wrap: wrap; }
   .ro-desc { flex: 0 1 auto; }

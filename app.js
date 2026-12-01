@@ -182,10 +182,11 @@ function showResults(items) {
   searchResults.textContent = '';
   items.forEach(item => {
     const div = document.createElement('div');
-    div.className = 'result-item' + (item.station ? '' : ' result-empty');
+    div.className = 'result-item' + (item.station || item.action ? '' : ' result-empty') + (item.action ? ' result-action' : '');
     div.setAttribute('role', 'option');
     div.textContent = item.label;
     if (item.station) div.addEventListener('click', () => selectStation(item.station));
+    if (item.action) div.addEventListener('click', item.action);
     searchResults.appendChild(div);
   });
   searchResults.style.display = items.length ? 'block' : 'none';
@@ -198,7 +199,8 @@ function presetMatches(q) {
 
 searchInput.addEventListener('focus', () => {
   searchInput.select();
-  showResults(PRESET_STATIONS.map(s => ({ label: s.name, station: s })));
+  const here = canLocate() ? [{ label: 'Mein Standort', action: () => { searchResults.style.display = 'none'; locateMe(); } }] : [];
+  showResults(here.concat(PRESET_STATIONS.map(s => ({ label: s.name, station: s }))));
 });
 
 searchInput.addEventListener('input', () => {
@@ -259,6 +261,41 @@ function selectStation(station) {
   searchInput.blur();
   loadForecast();
 }
+
+// --- Standort per GPS/WLAN-Ortung (nur über HTTPS oder localhost) ---
+const canLocate = () => 'geolocation' in navigator && window.isSecureContext;
+
+function locateMe() {
+  if (!canLocate()) return;
+  searchInput.blur();
+  setMeta('Standort wird ermittelt …', 'loading');
+  navigator.geolocation.getCurrentPosition(async pos => {
+    const lat = +pos.coords.latitude.toFixed(4), lon = +pos.coords.longitude.toFixed(4);
+    selectStation({ name: await placeName(lat, lon), lat, lon });
+  }, err => {
+    const why = err.code === 1 ? 'Ortung nicht erlaubt. Bitte in den Browser-Einstellungen den Standort für diese Seite freigeben.'
+      : err.code === 3 ? 'Ortung hat zu lange gedauert. Bitte noch einmal versuchen.'
+      : 'Standort nicht verfügbar. Bitte den Ort über die Suche wählen.';
+    setMeta(why, 'error');
+  }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 5 * 60 * 1000 });
+}
+
+// Ortsname zu Koordinaten (OpenStreetMap Nominatim); ohne Netz bleibt „Mein Standort“
+async function placeName(lat, lon) {
+  try {
+    const resp = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=10&accept-language=de`);
+    const a = (await resp.json()).address || {};
+    // Erster Name in lateinischer Schrift (in Griechenland ist „city“ oft griechisch, „county“ deutsch)
+    const latin = /^[\p{Script=Latin}\d\s\-'.,()]+$/u;
+    const name = [a.city, a.town, a.village, a.municipality, a.county].find(n => n && latin.test(n));
+    return name ? name.replace(/^(Regionalbezirk|Landkreis|Kreis|Bezirk|Gemeinde)\s+/, '') : 'Mein Standort';
+  } catch (e) {
+    return 'Mein Standort';
+  }
+}
+
+$('locate-btn').hidden = !canLocate();
+$('locate-btn').addEventListener('click', locateMe);
 
 // ============================================================
 // LADEN
@@ -385,6 +422,8 @@ function render() {
   inner.classList.toggle('scrubbable', !inner.style.minWidth);
 
   const W = $('temp-track').clientWidth;
+  // Unsichtbarer Tab oder Fenster ohne Breite: später beim Resize zeichnen
+  if (!W) { state.lastWidth = 0; return; }
   const pxPerHour = W / N;
   const iconPx = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--icon')) || 20;
   // Stundenraster für Beschriftung und Symbole: so dicht, wie die Breite erlaubt
@@ -413,6 +452,7 @@ function render() {
   renderCloud(geo, d);
   renderPressure(geo, d);
   refreshCursor();
+  if (window.radarSetStation) radarSetStation(state.station.lat, state.station.lon, d.utcOffset);
 }
 
 // Leert eine Spur und legt eine SVG-Fläche in Spurgröße an

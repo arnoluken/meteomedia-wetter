@@ -19,10 +19,13 @@ Browser caching: `python -m http.server` sends old `Last-Modified` headers, so b
 - `app.js` — API calls, parsing, SVG rendering, cursor/readout, interaction, state
 - `style.css` — Design tokens in `:root` (colors per measured quantity, row heights), mobile-first; breakpoints `max-width: 380px` and `min-width: 760px`
 - `weather-icons.js` — WMO code → German description + composed SVG symbol (`weatherIconSvg(code, isDay)`), `degreesToDirection()`, `windArrowSvg()`
+- `radar.js` — Regenradar in an IIFE (no shared globals except `window.radarSetStation(lat, lon, utcOffset)`, called at the end of `render()`). Fixed map section around the station, no map library: OSM tiles placed via Web-Mercator math; zoom nah/mittel/weit = 9/7/6. Inside Germany (box 47–55.2° N, 5.5–15.5° O) one DWD WMS image per 15-min step (`dwd:Niederschlagsradar`, −90 … +105 min, EPSG:3857 bbox = exactly the map view); elsewhere RainViewer tiles (last 2 h, max zoom 7). Collapsible `<details>`; nothing loads while closed. Own storage key `wetterapp.radar` (open, zoom).
 
 **APIs (no auth required):**
 - Open-Meteo Forecast API (`api.open-meteo.com/v1/forecast`) with `timezone=auto`, `wind_speed_unit=kn`, variables in `HOURLY_VARS`
 - Open-Meteo Geocoding API (`geocoding-api.open-meteo.com/v1/search`) — location search
+- Nominatim reverse (`nominatim.openstreetmap.org/reverse`, zoom 10) — place name for the location button (`locateMe()`/`placeName()` in `app.js`; first Latin-script name, prefixes like „Regionalbezirk“ stripped). Geolocation needs HTTPS or localhost.
+- DWD GeoServer WMS (`maps.dwd.de/geoserver/dwd/wms`), RainViewer (`api.rainviewer.com/public/weather-maps.json`), OSM tiles — radar; attribution „© OpenStreetMap-Mitwirkende“ must stay visible
 
 ## Key Concepts
 
