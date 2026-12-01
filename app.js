@@ -616,10 +616,25 @@ function drawDailyExtremes(svg, geo, d, yOf) {
 // codes: WMO-Codes der Stunden im Fenster, chronologisch und ohne Lücken,
 //        z. B. [3, 3, 61, 63, 61, 3] für sechs Stunden
 // Rückgabe: der eine Code, dessen Symbol über dem Fenster steht
+// Regel: Gewitter vor Niederschlag vor allem anderen. Innerhalb der Gruppe
+// gewinnt der häufigste Code, bei Gleichstand der stärkere (höhere) Code.
 function pickWindowCode(codes) {
-  // TODO(human): Regel festlegen, welcher Code ein Fenster vertritt.
-  // Vorläufig der Code der ersten Stunde (so hat es die App bisher gemacht).
-  return codes[0];
+  const storm = codes.filter(c => c >= 95);
+  if (storm.length) return mostFrequent(storm);
+  const precip = codes.filter(c => c >= 51);
+  if (precip.length) return mostFrequent(precip);
+  return mostFrequent(codes);
+}
+
+function mostFrequent(codes) {
+  const count = new Map();
+  codes.forEach(c => count.set(c, (count.get(c) || 0) + 1));
+  let best = codes[0];
+  count.forEach((n, c) => {
+    const nb = count.get(best);
+    if (n > nb || (n === nb && c > best)) best = c;
+  });
+  return best;
 }
 
 function renderWeather(geo, d) {
