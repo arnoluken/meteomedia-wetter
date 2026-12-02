@@ -10,7 +10,7 @@ German-language weather forecast visualization web app (meteogram in the style o
 
 Serve files with any static HTTP server (e.g. `py -m http.server 8765`). `.claude/launch.json` has the config `wetterapp` for the browser preview. No install or build step needed.
 
-Browser caching: `python -m http.server` sends old `Last-Modified` headers, so browsers keep stale JS/CSS for weeks. `index.html` loads `style.css?v=N`, `app.js?v=N`, `weather-icons.js?v=N` — **bump `v` on every change** that ships.
+Browser caching: `python -m http.server` sends old `Last-Modified` headers, so browsers keep stale JS/CSS for weeks. `index.html` loads `style.css?v=N`, `app.js?v=N`, `weather-icons.js?v=N`, `radar.js?v=N` — **bump `v` on every change** that ships.
 
 ## Architecture
 
