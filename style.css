@@ -26,6 +26,16 @@
   --c-cloud-line: #7d8995;
   --c-press: #2f7d38;
 
+  /* Radar: Niederschlag ab 0,1 (Spuren) · 0,2 · 1 · 2,5 · 5 · 10 · 25 · 50 mm je Stunde */
+  --radar-1: #a9d6f5;
+  --radar-2: #6fb3ee;
+  --radar-3: #3a86dc;
+  --radar-4: #1f55b5;
+  --radar-5: #f0cf2e;
+  --radar-6: #f08a1c;
+  --radar-7: #d8291d;
+  --radar-8: #a3148c;
+
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --scale-w: 36px;
   --icon: 20px;
@@ -41,6 +51,15 @@
   --h-sun: 30px;
   --h-cloud: 28px;
   --h-press: 46px;
+  --h-zero: 84px;
+  --h-depth: 42px;
+}
+
+/* Winter-Fassung: kühlerer Rahmen, Schneezeile höher */
+:root[data-mode="winter"] {
+  --bar: #e6eef7;
+  --page: #cfdbe8;
+  --h-snow: 50px;
 }
 
 * {
@@ -183,7 +202,7 @@ button { font: inherit; color: inherit; }
   margin-left: 0;
 }
 
-.range-btn:nth-last-child(2) { border-radius: 0 6px 6px 0; }
+.range-btn:nth-last-child(3) { border-radius: 0 6px 6px 0; }
 .range-btn:hover { background: var(--bar); }
 
 .range-btn.active {
@@ -199,6 +218,34 @@ button { font: inherit; color: inherit; }
   color: var(--ink-2);
 }
 
+/* Schalter für die Winter-Fassung */
+.mode-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mode-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.mode-btn:hover { background: var(--bar); }
+.mode-btn.active { background: var(--c-cold); border-color: var(--c-cold); color: #fff; }
+
 .meta {
   grid-column: 1 / -1;
   font-size: 12px;
@@ -206,6 +253,140 @@ button { font: inherit; color: inherit; }
 }
 
 .meta-error { color: var(--c-temp); }
+
+/* --- Winter: Höhe der Vorhersage --- */
+.altbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 7px 12px;
+  background: var(--bar);
+  border-bottom: 1px solid var(--rule);
+}
+
+.altbar[hidden] { display: none; }
+
+.altbar-label {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.alt-presets { display: flex; }
+
+.alt-presets button,
+.alt-stepper button {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--rule);
+  background: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.alt-presets button { margin-left: -1px; }
+.alt-presets button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.alt-presets button:last-child { border-radius: 0 6px 6px 0; }
+.alt-presets button:only-child { border-radius: 6px; }
+.alt-presets button.active { position: relative; background: var(--ink); border-color: var(--ink); color: #fff; }
+
+.alt-stepper {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.alt-stepper button {
+  width: 36px;
+  padding: 0;
+  border-radius: 6px;
+  font-size: 17px;
+  line-height: 1;
+}
+
+#alt-value {
+  min-width: 66px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+/* --- Winter: Tageskarten für die Pistenzeit --- */
+.days {
+  padding: 8px 0 7px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.day-list {
+  display: flex;
+  gap: 8px;
+  padding: 0 12px 4px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scroll-padding-left: 12px;
+}
+
+.day-card {
+  flex: none;
+  width: 172px;
+  padding: 6px 9px 8px;
+  border: 1px solid var(--rule);
+  border-top: 3px solid var(--ink-3);
+  border-radius: 6px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  scroll-snap-align: start;
+  /* Knöpfe zentrieren ihren Inhalt senkrecht: hier oben beginnen, damit alle Karten gleich aussehen */
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+.day-card:hover { background: #f6f9fb; }
+
+.dc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dc-day { font-size: 13px; font-weight: 650; }
+.dc-head .wx { width: 24px; height: 24px; }
+
+.dc-verdict {
+  display: block;
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-2);
+}
+
+.dc-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1px 8px;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.dc-k { color: var(--ink-2); }
+
+.v-powder, .v-snow { border-top-color: var(--c-snow); }
+.v-powder .dc-verdict, .v-snow .dc-verdict { color: var(--c-snow); }
+.v-sun { border-top-color: var(--c-sun); }
+.v-sun .dc-verdict { color: #a87400; }
+.v-storm { border-top-color: var(--c-temp); }
+.v-storm .dc-verdict { color: var(--c-temp); }
+.v-rain { border-top-color: var(--c-precip); }
+.v-rain .dc-verdict { color: var(--c-precip); }
+
+.day-note {
+  padding: 2px 12px 0;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
 
 /* --- Ablesezeile --- */
 .readout {
@@ -309,6 +490,17 @@ button { font: inherit; color: inherit; }
   color: var(--ink-2);
 }
 
+/* Ein Satz zum Niederschlag am Ort; beim Laden und bei Fehlern der Zustand */
+.radar-status {
+  min-height: 18px;
+  padding: 0 12px 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.radar-status.is-loading { font-weight: 400; color: var(--ink-2); }
+.radar-status.is-error { color: var(--c-temp); cursor: pointer; }
+
 .radar-map {
   position: relative;
   height: 260px;
@@ -328,8 +520,15 @@ button { font: inherit; color: inherit; }
   -webkit-user-drag: none;
 }
 
-.radar-layers { opacity: 0.8; }
+.radar-frame { opacity: 0.8; }
 .radar-frame[hidden] { display: none; }
+
+.radar-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
 
 /* Ortsmarke in der Kartenmitte = Station */
 .radar-marker {
@@ -357,44 +556,49 @@ button { font: inherit; color: inherit; }
 
 .radar-attrib a { color: inherit; }
 
+/* Zeile 1: Zeit und Ausschnitt, Zeile 2: Abspielen und Schieber */
 .radar-controls {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "time time zoom" "play slider slider";
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px 4px;
+  gap: 6px 8px;
+  padding: 8px 12px 6px;
 }
 
+.radar-time {
+  grid-area: time;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.radar-time.is-forecast { color: var(--c-precip); }
+
 .radar-play {
-  flex: none;
-  width: 34px;
-  height: 30px;
+  grid-area: play;
+  width: 40px;
+  height: 34px;
   border: 1px solid var(--rule);
   border-radius: 6px;
   background: #fff;
   cursor: pointer;
 }
 
+.radar-play:disabled { opacity: 0.4; cursor: default; }
+
 #radar-slider {
-  flex: 1;
+  grid-area: slider;
+  width: 100%;
   min-width: 60px;
+  height: 34px;
   accent-color: var(--ink);
 }
 
-.radar-time {
-  flex: none;
-  min-width: 96px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.radar-time.is-forecast { color: var(--c-precip); }
-
-.radar-zoom { display: flex; flex: none; }
+.radar-zoom { grid-area: zoom; display: flex; }
 
 .radar-zoom button {
   height: 30px;
-  padding: 0 7px;
+  padding: 0 8px;
   border: 1px solid var(--rule);
   background: #fff;
   font-size: 12px;
@@ -406,11 +610,30 @@ button { font: inherit; color: inherit; }
 .radar-zoom button:last-child { border-radius: 0 6px 6px 0; }
 .radar-zoom button.active { background: var(--ink); border-color: var(--ink); color: #fff; }
 
+.radar-legend,
 .radar-note {
-  padding: 0 12px 9px;
+  padding: 0 12px 4px;
   font-size: 11.5px;
   color: var(--ink-2);
 }
+
+.radar-note { padding-bottom: 9px; }
+
+.radar-sw {
+  display: inline-block;
+  width: 14px;
+  height: 9px;
+  vertical-align: -1px;
+}
+
+.radar-sw-1 { background: var(--radar-1); opacity: 0.5; }
+.radar-sw-2 { background: var(--radar-2); }
+.radar-sw-3 { background: var(--radar-3); }
+.radar-sw-4 { background: var(--radar-4); }
+.radar-sw-5 { background: var(--radar-5); }
+.radar-sw-6 { background: var(--radar-6); }
+.radar-sw-7 { background: var(--radar-7); }
+.radar-sw-8 { background: var(--radar-8); }
 
 /* --- Diagramm --- */
 .diagram-scroll {
@@ -423,7 +646,29 @@ button { font: inherit; color: inherit; }
   position: relative;
   min-width: 100%;
   cursor: crosshair;
+  display: flex;
+  flex-direction: column;
 }
+
+/* Reihenfolge der Zeilen; die Winter-Fassung zieht Schnee und Nullgradgrenze nach oben */
+.axis-days { order: 1; }
+.axis-hours { order: 2; }
+#panel-temp { order: 10; }
+#panel-weather { order: 20; }
+#panel-wind { order: 30; }
+#panel-prob { order: 40; }
+#panel-precip { order: 50; }
+#panel-snow { order: 60; }
+#panel-zero { order: 62; }
+#panel-depth { order: 64; }
+#panel-sun { order: 70; }
+#panel-cloud { order: 80; }
+#panel-press { order: 90; }
+.axis-bottom { order: 99; }
+
+[data-mode="winter"] #panel-snow { order: 22; }
+[data-mode="winter"] #panel-zero { order: 24; }
+[data-mode="winter"] #panel-depth { order: 26; }
 
 .diagram-inner.scrubbable { touch-action: pan-y; }
 .diagram-inner:focus { outline: none; }
@@ -537,6 +782,8 @@ button { font: inherit; color: inherit; }
   color: var(--ink-2);
 }
 
+.legend[hidden] { display: none; }
+
 .key {
   display: inline-block;
   width: 16px;
@@ -548,6 +795,11 @@ button { font: inherit; color: inherit; }
 .key-feel { border-top: 1.5px dashed var(--c-temp); opacity: 0.7; }
 .key-wind { border-top-color: var(--c-wind); }
 .key-gust { border-top: 1.5px dashed var(--c-wind); }
+.key-zero { border-top-color: var(--c-cold); }
+.key-alt { border-top: 1.5px solid var(--ink); }
+.key-thaw { border-top: 8px solid rgba(200, 49, 43, 0.2); }
+.key-cloud { border-top: 6px solid var(--c-cloud); }
+.key-cloud-low { border-top: 1.5px dashed var(--ink-2); }
 
 #panel-temp .row { height: var(--h-temp); }
 #panel-weather .row { height: var(--h-weather); }
@@ -559,6 +811,8 @@ button { font: inherit; color: inherit; }
 #panel-sun .row { height: var(--h-sun); }
 #panel-cloud .row { height: var(--h-cloud); }
 #panel-press .row { height: var(--h-press); }
+#panel-zero .row { height: var(--h-zero); }
+#panel-depth .row { height: var(--h-depth); }
 
 /* SVG-Inhalte */
 .grid-hour,
@@ -574,6 +828,14 @@ button { font: inherit; color: inherit; }
 .line-cloud { stroke: var(--c-cloud-line); stroke-width: 1.2; fill: none; }
 .line-cloud-area { fill: var(--c-cloud); opacity: 0.6; }
 .line-press { stroke: var(--c-press); stroke-width: 2; fill: none; stroke-linejoin: round; }
+.line-cloud-low { stroke: var(--ink-2); stroke-width: 1.2; stroke-dasharray: 3 2.5; fill: none; }
+.line-zero { stroke: var(--c-cold); stroke-width: 2; fill: none; stroke-linejoin: round; }
+.line-thaw { stroke: none; fill: none; }
+.line-thaw-area { fill: var(--c-temp); opacity: 0.16; }
+.line-alt { stroke: var(--ink); stroke-width: 1.5; fill: none; }
+.line-mark { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 2 3; fill: none; }
+.line-depth { stroke: var(--c-snow); stroke-width: 1.8; fill: none; stroke-linejoin: round; }
+.line-depth-area { fill: var(--c-snow); opacity: 0.16; }
 
 .bar-prob { fill: var(--c-prob); }
 .bar-precip { fill: var(--c-precip); }
@@ -581,7 +843,8 @@ button { font: inherit; color: inherit; }
 .bar-sun { fill: var(--c-sun); }
 
 .ext,
-.sum {
+.sum,
+.mark-label {
   font-family: var(--font);
   font-weight: 650;
   paint-order: stroke;
@@ -594,6 +857,7 @@ button { font: inherit; color: inherit; }
 .ext-max { fill: var(--c-temp); }
 .ext-min { fill: var(--c-cold); }
 .sum { font-size: 10px; fill: var(--c-precip); }
+.mark-label { font-size: 9.5px; font-weight: 600; fill: var(--ink-2); }
 #snow-track .sum { fill: var(--c-snow); }
 
 .marker { stroke: var(--paper); stroke-width: 1.5; }
@@ -602,6 +866,8 @@ button { font: inherit; color: inherit; }
 .mk-wind, .mk-gust { fill: var(--c-wind); }
 .mk-cloud { fill: var(--c-cloud-line); }
 .mk-press { fill: var(--c-press); }
+.mk-zero { fill: var(--c-cold); }
+.mk-depth { fill: var(--c-snow); }
 
 /* Symbole und Windpfeile: mittig über ihrem Zeitfenster */
 .slot {
@@ -722,7 +988,11 @@ button { font: inherit; color: inherit; }
     --h-sun: 40px;
     --h-cloud: 34px;
     --h-press: 62px;
+    --h-zero: 110px;
+    --h-depth: 54px;
   }
+
+  :root[data-mode="winter"] { --h-snow: 58px; }
 
   body {
     background: var(--page);
@@ -748,9 +1018,19 @@ button { font: inherit; color: inherit; }
     text-align: right;
   }
 
+  .mode-btn { margin-left: 14px; }
+  .altbar { padding: 8px 16px; }
+  .alt-stepper { margin-left: 8px; }
+  .day-list { padding-left: 16px; padding-right: 16px; scroll-padding-left: 16px; }
+  .day-note { padding-left: 16px; padding-right: 16px; }
   .readout { padding: 10px 16px; }
   .radar-map { height: 340px; }
-  .radar summary, .radar-controls, .radar-note { padding-left: 16px; padding-right: 16px; }
+  .radar summary, .radar-status, .radar-controls, .radar-legend, .radar-note { padding-left: 16px; padding-right: 16px; }
+
+  .radar-controls {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "play slider time zoom";
+  }
 
   .ro-main { flex-wrap: wrap; }
   .ro-desc { flex: 0 1 auto; }

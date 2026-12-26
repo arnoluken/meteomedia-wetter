@@ -25,6 +25,10 @@ const HOURLY_VARS = [
   'direct_radiation', 'cloud_cover', 'pressure_msl',
 ];
 
+// Nur in der Winter-Fassung zusätzlich abgerufen
+const HOURLY_WINTER = ['snow_depth', 'freezing_level_height', 'visibility', 'cloud_cover_low', 'sunshine_duration'];
+const PISTE_FROM = 9, PISTE_TO = 16;   // Pistenzeit der Tageskarten (Uhr)
+
 // --- Vordefinierte Stationen ---
 const PRESET_STATIONS = [
   { name: 'Hamburg', lat: 53.5511, lon: 9.9937 },
@@ -47,9 +51,54 @@ const PRESET_STATIONS = [
   { name: 'Zürich', lat: 47.3769, lon: 8.5417 },
 ];
 
+// Skigebiete für die Winter-Fassung. Ort und Talhöhe aus der Open-Meteo-Ortssuche,
+// Berghöhe = oberste Liftstation laut Betreiber, auf 10 m gerundet.
+const SKI_RESORTS = [
+  { name: 'Sölden', lat: 46.967, lon: 11.008, tal: 1370, berg: 3340 },
+  { name: 'Obergurgl', lat: 46.87, lon: 11.027, tal: 1930, berg: 3080 },
+  { name: 'Ischgl', lat: 47.0126, lon: 10.2918, tal: 1380, berg: 2870 },
+  { name: 'St. Anton am Arlberg', lat: 47.1275, lon: 10.2637, tal: 1310, berg: 2810 },
+  { name: 'Lech am Arlberg', lat: 47.208, lon: 10.1418, tal: 1440, berg: 2450 },
+  { name: 'Serfaus', lat: 47.0402, lon: 10.6034, tal: 1450, berg: 2830 },
+  { name: 'Kitzbühel', lat: 47.4464, lon: 12.3922, tal: 750, berg: 2000 },
+  { name: 'Saalbach', lat: 47.3914, lon: 12.6364, tal: 1000, berg: 2100 },
+  { name: 'Kaprun (Kitzsteinhorn)', lat: 47.2724, lon: 12.7599, tal: 790, berg: 3030 },
+  { name: 'Mayrhofen', lat: 47.1667, lon: 11.8667, tal: 630, berg: 2500 },
+  { name: 'Hintertux', lat: 47.111, lon: 11.681, tal: 1500, berg: 3250 },
+  { name: 'Stubaier Gletscher', lat: 47.0, lon: 11.16, tal: 1750, berg: 3210 },
+  { name: 'Obertauern', lat: 47.2496, lon: 13.5577, tal: 1770, berg: 2310 },
+  { name: 'Schladming', lat: 47.3929, lon: 13.687, tal: 740, berg: 2020 },
+  { name: 'Flachau', lat: 47.3441, lon: 13.3915, tal: 910, berg: 1980 },
+  { name: 'Kühtai', lat: 47.2135, lon: 11.0231, tal: 2020, berg: 2520 },
+  { name: 'Garmisch-Partenkirchen (Zugspitze)', lat: 47.4921, lon: 11.0958, tal: 700, berg: 2720 },
+  { name: 'Oberstdorf', lat: 47.4072, lon: 10.2794, tal: 820, berg: 2220 },
+  { name: 'Feldberg (Schwarzwald)', lat: 47.86, lon: 8.035, tal: 1280, berg: 1450 },
+  { name: 'Winterberg', lat: 51.195, lon: 8.535, tal: 670, berg: 810 },
+  { name: 'Braunlage (Wurmberg)', lat: 51.7265, lon: 10.6109, tal: 560, berg: 970 },
+  { name: 'Oberwiesenthal', lat: 50.4194, lon: 12.9684, tal: 930, berg: 1210 },
+  { name: 'Zermatt', lat: 46.02, lon: 7.7486, tal: 1610, berg: 3880 },
+  { name: 'Saas-Fee', lat: 46.108, lon: 7.9274, tal: 1800, berg: 3500 },
+  { name: 'Verbier', lat: 46.1002, lon: 7.2265, tal: 1520, berg: 3330 },
+  { name: 'Davos', lat: 46.8043, lon: 9.8372, tal: 1560, berg: 2840 },
+  { name: 'Laax', lat: 46.8045, lon: 9.2579, tal: 1010, berg: 3020 },
+  { name: 'St. Moritz', lat: 46.4994, lon: 9.8433, tal: 1840, berg: 3300 },
+  { name: 'Engelberg', lat: 46.8211, lon: 8.4013, tal: 1020, berg: 3030 },
+  { name: 'Andermatt', lat: 46.6356, lon: 8.5939, tal: 1440, berg: 2960 },
+  { name: 'Livigno', lat: 46.5363, lon: 10.1335, tal: 1820, berg: 2800 },
+  { name: 'Wolkenstein in Gröden', lat: 46.5547, lon: 11.7604, tal: 1570, berg: 2520 },
+  { name: 'Sulden', lat: 46.5271, lon: 10.5891, tal: 1840, berg: 3250 },
+  { name: 'Cortina d’Ampezzo', lat: 46.5369, lon: 12.139, tal: 1210, berg: 2830 },
+  { name: 'Val Thorens', lat: 45.2978, lon: 6.5838, tal: 2330, berg: 3230 },
+  { name: 'Tignes', lat: 45.496, lon: 6.9246, tal: 1800, berg: 3450 },
+  { name: 'Les Deux Alpes', lat: 45.0116, lon: 6.1255, tal: 1650, berg: 3570 },
+];
+
 const state = {
-  station: { name: 'Hamburg', lat: 53.5511, lon: 9.9937 },
+  station: { name: 'Hamburg', lat: 53.5511, lon: 9.9937 },   // dazu elev (Geländehöhe), tal/berg bei Skigebieten
   days: 4,
+  mode: 'standard',  // 'standard' oder 'winter'
+  alt: null,         // Winter: Höhe der Vorhersage in m, null = Höhe des Orts
+  altTimer: null,
   data: null,      // aufbereitete Vorhersage (parseForecast)
   geo: null,       // Geometrie des letzten Renderns
   pinned: null,    // angetippte Stunde (Index) oder null = jetzt
@@ -71,7 +120,7 @@ const crisp = v => Math.round(v) + 0.5;   // 1-px-Linien scharf auf das Pixelras
 
 function fmtNum(v, digits = 0, grouping = true) {
   if (v == null || Number.isNaN(v)) return '–';
-  return (v + 0).toLocaleString('de-DE', {
+  return (+(+v).toFixed(digits) || 0).toLocaleString('de-DE', {   // "|| 0" macht aus −0 eine 0
     minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: grouping,
   }).replace('-', '−');
 }
@@ -192,15 +241,20 @@ function showResults(items) {
   searchResults.style.display = items.length ? 'block' : 'none';
 }
 
+// Skigebiete tragen ihre Höhen im Namen der Liste
+const presetLabel = s => (s.berg ? `${s.name}, ${fmtNum(s.tal, 0)}–${fmtNum(s.berg, 0)} m` : s.name);
+const presetItem = s => ({ label: presetLabel(s), station: s });
+
 function presetMatches(q) {
   const lq = q.toLowerCase();
-  return PRESET_STATIONS.filter(s => s.name.toLowerCase().includes(lq));
+  const lists = state.mode === 'winter' ? [SKI_RESORTS, PRESET_STATIONS] : [PRESET_STATIONS, SKI_RESORTS];
+  return lists.flat().filter(s => s.name.toLowerCase().includes(lq));
 }
 
 searchInput.addEventListener('focus', () => {
   searchInput.select();
   const here = canLocate() ? [{ label: 'Mein Standort', action: () => { searchResults.style.display = 'none'; locateMe(); } }] : [];
-  showResults(here.concat(PRESET_STATIONS.map(s => ({ label: s.name, station: s }))));
+  showResults(here.concat((state.mode === 'winter' ? SKI_RESORTS : PRESET_STATIONS).map(presetItem)));
 });
 
 searchInput.addEventListener('input', () => {
@@ -208,7 +262,7 @@ searchInput.addEventListener('input', () => {
   const q = searchInput.value.trim();
   const matches = presetMatches(q);
   if (matches.length || q.length < 2) {
-    showResults(matches.map(s => ({ label: s.name, station: s })));
+    showResults(matches.map(presetItem));
     return;
   }
   debounceTimer = setTimeout(() => searchLocation(q), 300);
@@ -244,7 +298,7 @@ async function searchLocation(query, pickFirst = false) {
     if (id !== state.searchId) return;
     const results = (data.results || []).map(r => ({
       label: [r.name, r.admin1, r.country].filter(Boolean).join(', '),
-      station: { name: r.name, lat: r.latitude, lon: r.longitude },
+      station: { name: r.name, lat: r.latitude, lon: r.longitude, elev: r.elevation },
     }));
     if (pickFirst && results.length) { selectStation(results[0].station); return; }
     showResults(results.length ? results : [{ label: `Kein Ort gefunden für „${query}“` }]);
@@ -255,7 +309,11 @@ async function searchLocation(query, pickFirst = false) {
 }
 
 function selectStation(station) {
-  state.station = { name: station.name, lat: station.lat, lon: station.lon };
+  const { name, lat, lon, elev, tal, berg } = station;
+  state.station = { name, lat, lon };
+  if (berg) Object.assign(state.station, { tal, berg, elev: tal });
+  else if (Number.isFinite(elev)) state.station.elev = elev;
+  state.alt = berg ? midAltitude(state.station) : null;   // Skigebiet: Mitte zwischen Tal und Berg
   searchInput.value = station.name;
   searchResults.style.display = 'none';
   searchInput.blur();
@@ -319,7 +377,7 @@ function syncRangeButtons() {
 
 function saveSettings() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ station: state.station, days: state.days }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ station: state.station, days: state.days, mode: state.mode, alt: state.alt }));
   } catch (e) { /* privater Modus: dann eben ohne Merken */ }
 }
 
@@ -328,6 +386,8 @@ function restoreSettings() {
     const s = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     if (s && s.station && Number.isFinite(s.station.lat) && Number.isFinite(s.station.lon)) state.station = s.station;
     if (s && [1, 2, 4, 7, 15].includes(s.days)) state.days = s.days;
+    if (s && s.mode === 'winter') state.mode = 'winter';
+    if (s && Number.isFinite(s.alt)) state.alt = s.alt;
   } catch (e) { /* ungültiger Speicherstand: Standard verwenden */ }
 }
 
@@ -340,20 +400,28 @@ function setMeta(text, kind) {
 async function loadForecast() {
   const id = ++state.requestId;
   const { lat, lon } = state.station;
+  // Das Radar bekommt den Ort sofort, nicht erst mit der fertigen Vorhersage (die Zeitzone folgt in render())
+  if (window.radarSetStation) radarSetStation(lat, lon, state.data ? state.data.utcOffset : null);
+  const winter = state.mode === 'winter';
+  // Skigebiete rechnen außerhalb der Winter-Fassung mit ihrer Talhöhe (der Ortspunkt liegt oft am Hang)
+  const alt = winter ? state.alt : (state.station.tal != null ? state.station.tal : null);
   setMeta('Vorhersage wird geladen …', 'loading');
   const params = new URLSearchParams({
     latitude: lat, longitude: lon,
-    hourly: HOURLY_VARS.join(','),
+    hourly: HOURLY_VARS.concat(winter ? HOURLY_WINTER : []).join(','),
     forecast_days: state.days,
     timezone: 'auto',
-    wind_speed_unit: 'kn',
+    wind_speed_unit: winter ? 'kmh' : 'kn',
   });
+  if (winter) params.set('past_days', 1);        // Vortag für „Neuschnee über Nacht“
+  if (alt != null) params.set('elevation', alt); // Open-Meteo rechnet die Vorhersage auf diese Höhe um
   try {
     const resp = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const json = await resp.json();
     if (id !== state.requestId) return;   // inzwischen anderer Ort/Zeitraum gewählt
-    state.data = parseForecast(json);
+    state.data = parseForecast(json, winter);
+    if (alt == null && Number.isFinite(json.elevation)) state.station.elev = json.elevation;   // Geländehöhe des Orts (ohne Vorgabe)
     state.pinned = null;
     saveSettings();
     render();
@@ -363,16 +431,28 @@ async function loadForecast() {
   }
 }
 
-function parseForecast(json) {
+function parseForecast(json, winter) {
   const h = json.hourly;
-  const times = h.time.map(parseLocalTime);
+  // Winter: Die Antwort beginnt am Vortag. Das Diagramm zeigt ab heute 0 Uhr,
+  // vom Vortag bleibt nur der Schneefall für die Tageskarten.
+  const skip = winter ? Math.max(0, h.time.findIndex(t => t.slice(0, 10) !== h.time[0].slice(0, 10))) : 0;
+  const cut = a => (a ? a.slice(skip) : null);
+  const times = h.time.slice(skip).map(parseLocalTime);
   return {
     times, N: times.length,
-    temp: h.temperature_2m, feel: h.apparent_temperature,
-    code: h.weather_code, isDay: h.is_day,
-    wind: h.wind_speed_10m, gust: h.wind_gusts_10m, dir: h.wind_direction_10m,
-    prob: h.precipitation_probability, precip: h.precipitation, snow: h.snowfall,
-    sun: h.direct_radiation, cloud: h.cloud_cover, pressure: h.pressure_msl,
+    temp: cut(h.temperature_2m), feel: cut(h.apparent_temperature),
+    code: cut(h.weather_code), isDay: cut(h.is_day),
+    wind: cut(h.wind_speed_10m), gust: cut(h.wind_gusts_10m), dir: cut(h.wind_direction_10m),
+    prob: cut(h.precipitation_probability), precip: cut(h.precipitation), snow: cut(h.snowfall),
+    sun: cut(h.direct_radiation), cloud: cut(h.cloud_cover), pressure: cut(h.pressure_msl),
+    winter,
+    windUnit: winter ? 'km/h' : 'kn',
+    snowPrev: winter ? h.snowfall.slice(0, skip) : [],
+    snowDepth: winter ? cut(h.snow_depth).map(v => (v == null ? null : v * 100)) : null,   // m → cm
+    zeroLevel: cut(h.freezing_level_height),
+    visibility: cut(h.visibility),
+    cloudLow: cut(h.cloud_cover_low),
+    sunDur: cut(h.sunshine_duration),
     utcOffset: json.utc_offset_seconds || 0,
     tzName: json.timezone,
     tzAbbr: json.timezone_abbreviation,
@@ -395,7 +475,11 @@ function metaText(d) {
   const { lat, lon } = state.station;
   const deg = v => fmtNum(Math.abs(v), 2);
   const pos = `${deg(lat)}° ${lat >= 0 ? 'N' : 'S'} ${deg(lon)}° ${lon >= 0 ? 'O' : 'W'}`;
-  const elev = d.elevation != null ? `, ${fmtNum(d.elevation, 0)} m` : '';
+  const ground = state.station.elev;
+  const elev = d.elevation == null ? ''
+    : d.winter && state.alt != null
+      ? `, Vorhersage für ${fmtNum(d.elevation, 0)} m` + (ground != null ? ` (Ort ${fmtNum(ground, 0)} m)` : '')
+      : `, ${fmtNum(d.elevation, 0)} m`;
   return `Stand ${stationClock(d, d.fetchedAt)} Uhr ${tzLabel(d)} (Ortszeit), ${pos}${elev}`;
 }
 
@@ -407,8 +491,16 @@ function render() {
   const d = state.data;
   if (!d) return;
   const N = d.N;
-  const hasSnow = d.snow.some(v => v > 0);
+  const winter = d.winter;
+  const hasSnow = winter || d.snow.some(v => v > 0);
   $('panel-snow').hidden = !hasSnow;
+  $('panel-zero').hidden = !winter;
+  $('panel-depth').hidden = !winter;
+  $('panel-press').hidden = winter;
+  $('cloud-legend').hidden = !winter;
+  $('wind-cap').textContent = winter ? 'Wind in km/h' : 'Wind in Knoten';
+  renderAltbar();
+  renderDayCards(d);
 
   // Bis 4 Tage passt alles in die Breite; 7/15 Tage werden bei Bedarf gescrollt
   const scroll = $('diagram-scroll');
@@ -450,7 +542,12 @@ function render() {
   if (hasSnow) renderBarPanel(geo, d, { id: 'snow', values: d.snow, minMax: 0.5, cls: 'bar-snow', sums: step >= 3 });
   renderBarPanel(geo, d, { id: 'sun', values: d.sun, minMax: 100, cls: 'bar-sun' });
   renderCloud(geo, d);
-  renderPressure(geo, d);
+  if (winter) {
+    renderZeroLevel(geo, d);
+    renderSnowDepth(geo, d);
+  } else {
+    renderPressure(geo, d);
+  }
   refreshCursor();
   if (window.radarSetStation) radarSetStation(state.station.lat, state.station.lon, d.utcOffset);
 }
@@ -665,15 +762,15 @@ function renderWind(geo, d) {
     cell.className = 'slot slot-wind';
     cell.style.left = geo.x(w.c) + 'px';
     cell.innerHTML = windArrowSvg(d.dir[i]) + `<span>${fmtNum(d.wind[i], 0)}</span>`;
-    cell.title = `${pad2(d.times[i].h)} Uhr: Wind aus ${degreesToDirection(d.dir[i])}, ${fmtNum(d.wind[i], 0)} kn, Böen ${fmtNum(d.gust[i], 0)} kn`;
+    cell.title = `${pad2(d.times[i].h)} Uhr: Wind aus ${degreesToDirection(d.dir[i])}, ${fmtNum(d.wind[i], 0)} ${d.windUnit}, Böen ${fmtNum(d.gust[i], 0)} ${d.windUnit}`;
     arrows.track.appendChild(cell);
   });
 
   const { svg, W, H } = prepareTrack('wind-track');
   const all = d.wind.concat(d.gust).filter(v => v != null);
   const padT = 4;
-  // Mindestens 0–15 kn, damit eine Flaute nicht wie Sturm aussieht
-  const { hi, ticks } = fitScale(0, Math.max(15, ...all), H - padT, [2, 5, 10, 20, 50], 14);
+  // Mindestens 0–15 kn (30 km/h), damit eine Flaute nicht wie Sturm aussieht
+  const { hi, ticks } = fitScale(0, Math.max(d.winter ? 30 : 15, ...all), H - padT, [2, 5, 10, 20, 50], 14);
   const yOf = v => padT + (1 - v / hi) * (H - padT);
   drawValueGrid(svg, W, ticks.filter(v => v > 0), yOf);
   drawTimeGrid(svg, geo, d, H, true);
@@ -691,7 +788,7 @@ function renderBarPanel(geo, d, { id, values, max, minMax = 1, cls, sums }) {
   const valid = values.filter(v => v != null);
   const vmax = max || niceBarMax(Math.max(minMax, ...valid));
   const yOf = v => H - (v / vmax) * (H - top);
-  const ticks = H >= 34 ? [vmax, vmax / 2, 0] : [vmax, 0];
+  const ticks = H - top >= 30 ? [vmax, vmax / 2, 0] : [vmax, 0];   // Zwischenwert nur, wenn die Zahlen nicht kollidieren
   drawValueGrid(svg, W, ticks.filter(v => v > 0), yOf);
   drawTimeGrid(svg, geo, d, H, true);
 
@@ -732,6 +829,7 @@ function renderCloud(geo, d) {
   drawValueGrid(svg, W, [100, 50], yOf);
   drawTimeGrid(svg, geo, d, H, true);
   drawLine(svg, geo, d.cloud, yOf, 'line-cloud', H);
+  if (d.winter && d.cloudLow) drawLine(svg, geo, d.cloudLow, yOf, 'line-cloud-low');   // Wolken am Berg: Nebel, flaches Licht
   addMarker(svg, 'mk-cloud', d.cloud, yOf);
   renderScale('cloud-scale', H >= 34 ? [100, 50, 0] : [100, 0], yOf, H, v => fmtNum(v, 0));
 }
@@ -748,6 +846,198 @@ function renderPressure(geo, d) {
   drawLine(svg, geo, d.pressure, yOf, 'line-press');
   addMarker(svg, 'mk-press', d.pressure, yOf);
   renderScale('press-scale', ticks, yOf, H, v => fmtNum(v, 0, false));
+}
+
+// ============================================================
+// WINTER-FASSUNG
+// ============================================================
+
+// --- Nullgradgrenze gegen die gewählte Höhe ---
+function renderZeroLevel(geo, d) {
+  const { svg, W, H } = prepareTrack('zero-track');
+  const alt = d.elevation;   // Höhe, für die die Vorhersage gilt
+  const st = state.station;
+  // Tal und Berg des Skigebiets als Bezugslinien, sofern sie nicht auf der gewählten Höhe liegen
+  const marks = [['Berg', st.berg], ['Tal', st.tal]].filter(m => m[1] != null && Math.abs(m[1] - alt) > 60);
+  const vals = d.zeroLevel.filter(v => v != null);
+  if (!vals.length) { renderScale('zero-scale', [], () => 0, H, String); return; }
+  const all = vals.concat(alt, marks.map(m => m[1]));
+  const pad = 9;
+  const { lo, hi, ticks } = fitScale(Math.min(...all), Math.max(...all), H - 2 * pad, [100, 200, 500, 1000, 2000], 15, 600);
+  const yOf = v => pad + (hi - v) / (hi - lo) * (H - 2 * pad);
+  drawValueGrid(svg, W, ticks, yOf);
+  drawTimeGrid(svg, geo, d, H, true);
+  // Liegt die Nullgradgrenze über der gewählten Höhe, ist es dort wärmer als 0 °C: Fläche dazwischen tönen
+  drawLine(svg, geo, d.zeroLevel.map(v => (v == null ? null : Math.max(v, alt))), yOf, 'line-thaw', yOf(alt));
+  marks.forEach(([name, h]) => {
+    svgEl('path', { d: `M0 ${crisp(yOf(h))}H${W}`, class: 'line-mark' }, svg);
+    svgEl('text', { x: 4, y: yOf(h) - 3, class: 'mark-label' }, svg).textContent = `${name} ${fmtNum(h, 0)} m`;
+  });
+  svgEl('path', { d: `M0 ${crisp(yOf(alt))}H${W}`, class: 'line-alt' }, svg);
+  drawLine(svg, geo, d.zeroLevel, yOf, 'line-zero');
+  addMarker(svg, 'mk-zero', d.zeroLevel, yOf);
+  renderScale('zero-scale', ticks, yOf, H, v => fmtNum(v, 0));
+}
+
+// --- Schneehöhe laut Modell ---
+function renderSnowDepth(geo, d) {
+  const { svg, W, H } = prepareTrack('depth-track');
+  const vals = d.snowDepth.filter(v => v != null);
+  const padT = 5;
+  const { hi, ticks } = fitScale(0, Math.max(10, ...vals), H - padT, [5, 10, 20, 50, 100, 200], 13);
+  const yOf = v => padT + (1 - v / hi) * (H - padT);
+  drawValueGrid(svg, W, ticks.filter(v => v > 0), yOf);
+  drawTimeGrid(svg, geo, d, H, true);
+  drawLine(svg, geo, d.snowDepth, yOf, 'line-depth', H);
+  addMarker(svg, 'mk-depth', d.snowDepth, yOf);
+  renderScale('depth-scale', ticks, yOf, H, v => fmtNum(v, 0));
+}
+
+// --- Tageskarten: Kennzahlen der Pistenzeit je Kalendertag ---
+function pisteDays(d) {
+  const starts = dayStarts(d);
+  const pick = (arr, ii) => (arr ? ii.map(i => arr[i]).filter(v => v != null) : []);
+  const sum = (arr, ii) => pick(arr, ii).reduce((a, b) => a + b, 0);
+  const span = (arr, ii, fn) => { const v = pick(arr, ii); return v.length ? fn(...v) : null; };
+  const out = [];
+  starts.forEach((s, k) => {
+    const e = k + 1 < starts.length ? starts[k + 1] : d.N;
+    const hours = [];   // Momentanwerte 9, 10, … 16 Uhr
+    for (let i = s; i < e; i++) if (d.times[i].h >= PISTE_FROM && d.times[i].h <= PISTE_TO) hours.push(i);
+    if (hours.length < PISTE_TO - PISTE_FROM + 1) return;   // angebrochener Tag
+    const spans = hours.slice(1);   // Mengen gelten für die Stunde davor: zusammen 9–16 Uhr
+    // Neuschnee über Nacht: Vortag 16 Uhr bis heute 9 Uhr. Vortag 17–23 Uhr, dann heute 0–9 Uhr.
+    const before = k > 0 ? d.snow.slice(s - 7, s) : d.snowPrev.slice(-7);
+    let night = before.reduce((a, v) => a + (v || 0), 0);
+    for (let i = s; i <= hours[0]; i++) night += d.snow[i] || 0;
+    out.push({
+      t: d.times[s], noon: hours[12 - PISTE_FROM],
+      night, daySnow: sum(d.snow, spans), precip: sum(d.precip, spans),
+      tMin: span(d.temp, hours, Math.min), tMax: span(d.temp, hours, Math.max),
+      feelMin: span(d.feel, hours, Math.min),
+      gust: span(d.gust, hours, Math.max),
+      sunH: pick(d.sunDur, spans).length ? sum(d.sunDur, spans) / 3600 : null, sunMax: spans.length,
+      lowCloud: pick(d.cloudLow, hours).length ? sum(d.cloudLow, hours) / pick(d.cloudLow, hours).length : null,
+      zeroMax: span(d.zeroLevel, hours, Math.max),
+      code: pick(d.code, hours).length ? pickWindowCode(pick(d.code, hours)) : null,
+    });
+  });
+  return out;
+}
+
+// Einschätzung des Pistentags. Reihenfolge = Vorrang; die Schwellen stehen in CLAUDE.md.
+function pisteVerdict(p) {
+  if (p.gust >= 70) return { text: 'Sturm', cls: 'storm' };                       // Lifte können stehen
+  if (p.precip >= 2 && p.daySnow < 1) return { text: 'Regen', cls: 'rain' };
+  if (p.night >= 10) return { text: p.sunH >= 4 ? 'Powder und Sonne' : 'Powder', cls: 'powder' };
+  if (p.daySnow >= 5) return { text: 'Schneefall', cls: 'snow' };
+  if (p.sunH >= 5) return { text: 'Sonnig', cls: 'sun' };
+  if (p.lowCloud >= 70 && p.sunH < 1) return { text: 'Trüb, flaches Licht', cls: 'flat' };
+  return { text: 'Wechselhaft', cls: 'mixed' };
+}
+
+function renderDayCards(d) {
+  $('day-cards').hidden = !d.winter;
+  if (!d.winter) return;
+  const list = $('day-list');
+  list.textContent = '';
+  const cm = v => `${fmtNum(v, v < 10 ? 1 : 0)} cm`;
+  const row = (k, v) => `<span class="dc-k">${k}</span><span>${v}</span>`;
+  pisteDays(d).forEach(p => {
+    const verdict = pisteVerdict(p);
+    const fresh = [p.night >= 0.5 ? `${cm(p.night)} über Nacht` : '', p.daySnow >= 0.5 ? `${cm(p.daySnow)} am Tag` : '']
+      .filter(Boolean).join('<br>') || 'keiner';
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'day-card v-' + verdict.cls;
+    card.innerHTML = `<span class="dc-head"><span class="dc-day">${WEEKDAYS[p.t.dow]} ${pad2(p.t.d)}.${pad2(p.t.mo)}.</span>`
+      + `${p.code != null ? weatherIconSvg(p.code, true) : ''}</span>`
+      + `<span class="dc-verdict">${verdict.text}</span><span class="dc-grid">`
+      + row('Neuschnee', fresh)
+      + row('Temperatur', p.tMin == null ? '–'
+        : fmtNum(p.tMin, 0) === fmtNum(p.tMax, 0) ? `${fmtNum(p.tMax, 0)} °C` : `${fmtNum(p.tMin, 0)} bis ${fmtNum(p.tMax, 0)} °C`)
+      + row('gefühlt', p.feelMin == null ? '–' : `bis ${fmtNum(p.feelMin, 0)} °C`)
+      + row('Böen', p.gust == null ? '–' : `bis ${fmtNum(p.gust, 0)} km/h`)
+      + row('Sonne', p.sunH == null ? '–' : `${fmtNum(p.sunH, 0)} von ${p.sunMax} Stunden`)
+      + row('Nullgrad', p.zeroMax == null ? '–' : `bis ${fmtNum(Math.round(p.zeroMax / 50) * 50, 0)} m`)
+      + '</span>';
+    card.title = 'Antippen: Werte um 12 Uhr ablesen';
+    card.addEventListener('click', () => {
+      state.hover = null;
+      state.pinned = p.noon;
+      refreshCursor();
+      keepCursorVisible();
+    });
+    list.appendChild(card);
+  });
+  $('day-note').textContent = `Pistenzeit ${PISTE_FROM}–${PISTE_TO} Uhr auf ${fmtNum(d.elevation, 0)} m. `
+    + `Über Nacht heißt: seit ${PISTE_TO} Uhr am Vortag.`;
+}
+
+// --- Höhe der Vorhersage ---
+const midAltitude = s => Math.round((s.tal + s.berg) / 2 / 50) * 50;
+
+function renderAltbar() {
+  const st = state.station;
+  // Skigebiet: Tal, Mitte, Berg. Sonst nur der Ort selbst (ohne Höhenvorgabe).
+  const presets = st.berg ? [['Tal', st.tal], ['Mitte', midAltitude(st)], ['Berg', st.berg]] : [['Ort', null]];
+  const box = $('alt-presets');
+  box.textContent = '';
+  presets.forEach(([name, alt]) => {
+    const b = document.createElement('button');
+    const h = alt != null ? alt : st.elev;
+    const on = alt === state.alt;
+    b.type = 'button';
+    b.textContent = h != null ? `${name} ${fmtNum(h, 0)} m` : name;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+    b.addEventListener('click', () => setAltitude(alt));
+    box.appendChild(b);
+  });
+  const cur = state.alt != null ? state.alt : st.elev;
+  $('alt-value').textContent = cur != null ? `${fmtNum(cur, 0)} m` : '– m';
+}
+
+function setAltitude(alt, delay = 0) {
+  state.alt = alt;
+  renderAltbar();
+  clearTimeout(state.altTimer);
+  state.altTimer = setTimeout(loadForecast, delay);   // mehrere Schritte hintereinander: nur einmal laden
+}
+
+function stepAltitude(dir) {
+  const from = state.alt != null ? state.alt : state.station.elev;
+  if (from == null) return;
+  // auf den nächsten vollen Hunderter in Schrittrichtung, höchstens 4.800 m
+  const next = (dir > 0 ? Math.floor(from / 100) + 1 : Math.ceil(from / 100) - 1) * 100;
+  setAltitude(clamp(next, 0, 4800), 600);
+}
+
+$('alt-down').addEventListener('click', () => stepAltitude(-1));
+$('alt-up').addEventListener('click', () => stepAltitude(1));
+
+function applyMode() {
+  const winter = state.mode === 'winter';
+  document.documentElement.dataset.mode = state.mode;
+  $('mode-btn').classList.toggle('active', winter);
+  $('mode-btn').setAttribute('aria-pressed', String(winter));
+  $('altbar').hidden = !winter;
+  $('footer-winter').hidden = !winter;
+  searchInput.placeholder = winter ? 'Ort oder Skigebiet suchen' : 'Ort suchen';
+  renderAltbar();
+}
+
+$('mode-btn').addEventListener('click', () => {
+  state.mode = state.mode === 'winter' ? 'standard' : 'winter';
+  applyMode();
+  loadForecast();
+});
+
+function fmtVisibility(v) {
+  if (v == null) return '–';
+  if (v < 1000) return `${fmtNum(Math.round(v / 10) * 10, 0)} m`;
+  if (v > 50000) return 'über 50 km';
+  return `${fmtNum(v / 1000, v < 10000 ? 1 : 0)} km`;
 }
 
 // ============================================================
@@ -802,16 +1092,28 @@ function updateReadout(i, isNow) {
     : `${WEEKDAYS[t.dow]} ${pad2(t.d)}.${pad2(t.mo)}., ${pad2(t.h)} Uhr`;
   $('ro-reset').hidden = state.pinned == null;
 
+  const u = d.windUnit;
   const items = [
-    ['Wind', `aus ${degreesToDirection(d.dir[i])}, ${fmtNum(d.wind[i], 0)} kn, Böen ${fmtNum(d.gust[i], 0)} kn`],
+    ['Wind', `aus ${degreesToDirection(d.dir[i])}, ${fmtNum(d.wind[i], 0)} ${u}, Böen ${fmtNum(d.gust[i], 0)} ${u}`],
     ['Niederschlag', `${fmtNum(d.precip[i], 1)} mm, Wahrscheinlichkeit ${fmtNum(d.prob[i], 0)} %`],
   ];
   if (!$('panel-snow').hidden) items.push(['Neuschnee', `${fmtNum(d.snow[i], 1)} cm`]);
-  items.push(
-    ['Sonne', `${fmtNum(d.sun[i], 0)} W/m²`],
-    ['Bewölkung', `${fmtNum(d.cloud[i], 0)} %`],
-    ['Luftdruck', `${fmtNum(d.pressure[i], 0, false)} hPa`],
-  );
+  if (d.winter) {
+    const zero = d.zeroLevel[i];
+    items.push(
+      ['Schneehöhe', `${fmtNum(d.snowDepth[i], 0)} cm`],
+      ['Nullgradgrenze', `${fmtNum(zero == null ? null : Math.round(zero / 10) * 10, 0)} m`],
+      ['Sicht', fmtVisibility(d.visibility[i])],
+      ['Sonne', `${fmtNum(d.sun[i], 0)} W/m²`],
+      ['Bewölkung', `${fmtNum(d.cloud[i], 0)} %, tief ${fmtNum(d.cloudLow[i], 0)} %`],
+    );
+  } else {
+    items.push(
+      ['Sonne', `${fmtNum(d.sun[i], 0)} W/m²`],
+      ['Bewölkung', `${fmtNum(d.cloud[i], 0)} %`],
+      ['Luftdruck', `${fmtNum(d.pressure[i], 0, false)} hPa`],
+    );
+  }
   const box = $('ro-details');
   box.textContent = '';
   items.forEach(([k, v]) => {
@@ -910,6 +1212,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 restoreSettings();
+applyMode();
 syncRangeButtons();
 searchInput.value = state.station.name;
 loadForecast();

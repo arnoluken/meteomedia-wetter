@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#eef2f5">
   <title>Vorhersagediagramm</title>
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <div id="app">
@@ -26,9 +26,23 @@
         <button type="button" class="range-btn" data-days="7">7</button>
         <button type="button" class="range-btn" data-days="15">15</button>
         <span class="range-unit">Tage</span>
+        <button type="button" class="mode-btn" id="mode-btn" aria-pressed="false" title="Fassung für Ski und Snowboard: Höhenwahl, Neuschnee, Nullgradgrenze">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v16M3.1 6l13.8 8M3.1 14l13.8-8M10 5.2l-2-2M10 5.2l2-2M10 14.8l-2 2M10 14.8l2 2"/></svg>Winter
+        </button>
       </div>
       <p class="meta" id="meta">Vorhersage wird geladen …</p>
     </header>
+
+    <!-- Winter-Fassung: Höhe, für die die Vorhersage gerechnet wird -->
+    <section class="altbar" id="altbar" aria-label="Höhe der Vorhersage" hidden>
+      <span class="altbar-label">Höhe</span>
+      <span class="alt-presets" id="alt-presets" role="group" aria-label="Höhe wählen"></span>
+      <span class="alt-stepper">
+        <button type="button" id="alt-down" aria-label="100 Meter tiefer">−</button>
+        <output id="alt-value">– m</output>
+        <button type="button" id="alt-up" aria-label="100 Meter höher">+</button>
+      </span>
+    </section>
 
     <!-- Ablesezeile: Werte der aktuellen oder angetippten Stunde -->
     <section class="readout" id="readout" aria-label="Werte der gewählten Stunde">
@@ -47,6 +61,7 @@
     <!-- Regenradar: aufklappbar, lädt erst beim Öffnen -->
     <details class="radar" id="radar-box">
       <summary>Regenradar <span class="radar-src" id="radar-src"></span></summary>
+      <p class="radar-status" id="radar-status" role="status"></p>
       <div class="radar-map" id="radar-map">
         <div class="radar-base" id="radar-base"></div>
         <div class="radar-layers" id="radar-layers"></div>
@@ -54,15 +69,22 @@
         <div class="radar-attrib">Karte © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</div>
       </div>
       <div class="radar-controls">
-        <button type="button" class="radar-play" id="radar-play" aria-label="Abspielen">▶</button>
-        <input type="range" id="radar-slider" min="0" max="0" value="0" aria-label="Radarzeit">
         <span class="radar-time" id="radar-time"></span>
         <span class="radar-zoom" role="group" aria-label="Kartenausschnitt">
           <button type="button" data-zoom="nah">nah</button><button type="button" data-zoom="mittel">mittel</button><button type="button" data-zoom="weit">weit</button>
         </span>
+        <button type="button" class="radar-play" id="radar-play" aria-label="Abspielen" disabled>▶</button>
+        <input type="range" id="radar-slider" min="0" max="0" value="0" aria-label="Radarzeit" disabled>
       </div>
+      <p class="radar-legend" id="radar-legend"></p>
       <p class="radar-note" id="radar-note"></p>
     </details>
+
+    <!-- Winter-Fassung: ein Kärtchen je Tag für die Pistenzeit -->
+    <section class="days" id="day-cards" aria-label="Pistentage" hidden>
+      <div class="day-list" id="day-list"></div>
+      <p class="day-note" id="day-note"></p>
+    </section>
 
     <!-- Diagramm: alle Zeilen teilen dieselbe Zeitachse -->
     <div class="diagram-scroll" id="diagram-scroll">
@@ -90,7 +112,7 @@
         </section>
 
         <section class="panel" id="panel-wind">
-          <h2 class="caption"><span class="cap">Wind in Knoten
+          <h2 class="caption"><span class="cap"><span id="wind-cap">Wind in Knoten</span>
             <span class="legend"><i class="key key-wind"></i>Mittel <i class="key key-gust"></i>Böen</span></span></h2>
           <div class="row row-arrows"><div class="scale"></div><div class="track" id="wind-arrows"></div></div>
           <div class="row row-plot"><div class="scale" id="wind-scale"></div><div class="track" id="wind-track"></div></div>
@@ -111,13 +133,25 @@
           <div class="row"><div class="scale" id="snow-scale"></div><div class="track" id="snow-track"></div></div>
         </section>
 
+        <section class="panel" id="panel-zero" hidden>
+          <h2 class="caption"><span class="cap">Nullgradgrenze in m
+            <span class="legend"><i class="key key-zero"></i>Nullgradgrenze <i class="key key-alt"></i>gewählte Höhe <i class="key key-thaw"></i>dort über 0 °C</span></span></h2>
+          <div class="row"><div class="scale" id="zero-scale"></div><div class="track" id="zero-track"></div></div>
+        </section>
+
+        <section class="panel" id="panel-depth" hidden>
+          <h2 class="caption"><span class="cap">Schneehöhe in cm <span class="legend">Modellwert, keine Messung an der Piste</span></span></h2>
+          <div class="row"><div class="scale" id="depth-scale"></div><div class="track" id="depth-track"></div></div>
+        </section>
+
         <section class="panel" id="panel-sun">
           <h2 class="caption"><span class="cap">Sonne: Direktstrahlung in W/m²</span></h2>
           <div class="row"><div class="scale" id="sun-scale"></div><div class="track" id="sun-track"></div></div>
         </section>
 
         <section class="panel" id="panel-cloud">
-          <h2 class="caption"><span class="cap">Bewölkung in %</span></h2>
+          <h2 class="caption"><span class="cap">Bewölkung in %
+            <span class="legend" id="cloud-legend" hidden><i class="key key-cloud"></i>gesamt <i class="key key-cloud-low"></i>tiefe Wolken</span></span></h2>
           <div class="row"><div class="scale" id="cloud-scale"></div><div class="track" id="cloud-track"></div></div>
         </section>
 
@@ -141,11 +175,12 @@
 
     <footer class="footer">
       Wetterdaten: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)
+      <span id="footer-winter" hidden> · Lawinenlage: <a href="https://www.avalanches.org/" target="_blank" rel="noopener">avalanches.org</a> (europäische Lawinenwarndienste)</span>
     </footer>
   </div>
 
-  <script src="weather-icons.js?v=5"></script>
-  <script src="radar.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="weather-icons.js?v=6"></script>
+  <script src="radar.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
