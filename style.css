@@ -36,6 +36,14 @@
   --radar-7: #d8291d;
   --radar-8: #a3148c;
 
+  /* Bewertung des Pistentags: sehr gut · gut · mittel · schlecht */
+  --rate-top: #14703a;
+  --rate-good: #2f7a1c;
+  --rate-good-bg: #def0d3;
+  --rate-mid: #7a5600;
+  --rate-mid-bg: #fbe9bd;
+  --rate-bad: #c8312b;
+
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --scale-w: 36px;
   --icon: 20px;
@@ -318,6 +326,53 @@ button { font: inherit; color: inherit; }
   border-bottom: 1px solid var(--rule);
 }
 
+.day-best {
+  padding: 0 12px 6px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.day-best:empty { display: none; }
+
+/* Leiste: ein Feld je Tag mit Punktzahl in der Farbe der Bewertung */
+.day-strip {
+  display: flex;
+  gap: 4px;
+  padding: 0 12px 8px;
+  overflow-x: auto;
+}
+
+.day-strip[hidden] { display: none; }
+
+.day-chip {
+  flex: 1 0 44px;
+  max-width: 76px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.chip-day { font-size: 11.5px; color: var(--ink-2); }
+
+.chip-pts {
+  align-self: stretch;
+  padding: 3px 0;
+  border-radius: 4px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.chip-word { font-size: 10.5px; color: var(--ink-2); white-space: nowrap; }
+
 .day-list {
   display: flex;
   gap: 8px;
@@ -355,13 +410,65 @@ button { font: inherit; color: inherit; }
 .dc-day { font-size: 13px; font-weight: 650; }
 .dc-head .wx { width: 24px; height: 24px; }
 
+/* Bewertung: Wort und Punkte, die Farbe trägt auch der obere Kartenrand */
+.dc-rate {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 3px 0 4px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.dc-rate-pts { font-size: 11.5px; font-weight: 500; }
+
+.day-card.r-top { border-top-color: var(--rate-top); }
+.r-top .dc-rate, .r-top .chip-pts { background: var(--rate-top); color: #fff; }
+.day-card.r-good { border-top-color: var(--rate-good); }
+.r-good .dc-rate, .r-good .chip-pts { background: var(--rate-good-bg); color: var(--rate-good); }
+.day-card.r-mid { border-top-color: #d99a00; }
+.r-mid .dc-rate, .r-mid .chip-pts { background: var(--rate-mid-bg); color: var(--rate-mid); }
+.day-card.r-bad { border-top-color: var(--rate-bad); }
+.r-bad .dc-rate, .r-bad .chip-pts { background: var(--rate-bad); color: #fff; }
+
+/* ab dem sechsten Tag nur Tendenz */
+.is-trend .dc-rate, .is-trend .chip-pts { opacity: 0.6; }
+
 .dc-verdict {
   display: block;
-  margin: 0 0 4px;
+  margin: 0 0 2px;
   font-size: 13px;
   font-weight: 650;
   color: var(--ink-2);
 }
+
+/* Gründe der Bewertung, je einer pro Zeile mit hängendem Vorzeichen */
+.dc-why {
+  display: block;
+  margin: 0 0 5px;
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.dc-why > span {
+  display: block;
+  padding-left: 14px;
+  text-indent: -14px;
+}
+
+.dc-why i {
+  display: inline-block;
+  width: 11px;
+  text-indent: 0;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.why-plus i { color: var(--rate-good); }
+.why-minus i { color: var(--rate-bad); }
 
 .dc-grid {
   display: grid;
@@ -373,13 +480,9 @@ button { font: inherit; color: inherit; }
 
 .dc-k { color: var(--ink-2); }
 
-.v-powder, .v-snow { border-top-color: var(--c-snow); }
 .v-powder .dc-verdict, .v-snow .dc-verdict { color: var(--c-snow); }
-.v-sun { border-top-color: var(--c-sun); }
 .v-sun .dc-verdict { color: #a87400; }
-.v-storm { border-top-color: var(--c-temp); }
 .v-storm .dc-verdict { color: var(--c-temp); }
-.v-rain { border-top-color: var(--c-precip); }
 .v-rain .dc-verdict { color: var(--c-precip); }
 
 .day-note {
@@ -1022,7 +1125,7 @@ button { font: inherit; color: inherit; }
   .altbar { padding: 8px 16px; }
   .alt-stepper { margin-left: 8px; }
   .day-list { padding-left: 16px; padding-right: 16px; scroll-padding-left: 16px; }
-  .day-note { padding-left: 16px; padding-right: 16px; }
+  .day-note, .day-best, .day-strip { padding-left: 16px; padding-right: 16px; }
   .readout { padding: 10px 16px; }
   .radar-map { height: 340px; }
   .radar summary, .radar-status, .radar-controls, .radar-legend, .radar-note { padding-left: 16px; padding-right: 16px; }

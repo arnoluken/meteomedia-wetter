@@ -26,8 +26,13 @@ const HOURLY_VARS = [
 ];
 
 // Nur in der Winter-Fassung zusätzlich abgerufen
-const HOURLY_WINTER = ['snow_depth', 'freezing_level_height', 'visibility', 'cloud_cover_low', 'sunshine_duration'];
+const HOURLY_WINTER = ['snow_depth', 'freezing_level_height', 'visibility', 'cloud_cover_low', 'sunshine_duration', 'wet_bulb_temperature_2m'];
 const PISTE_FROM = 9, PISTE_TO = 16;   // Pistenzeit der Tageskarten (Uhr)
+const PAST_DAYS = 3;                   // Vorgeschichte der Winter-Fassung: Neuschnee, Tauwetter, Regen der letzten Tage
+const TREND_FROM = 5;                  // ab dem sechsten Tag gilt die Bewertung nur als Tendenz
+const SNOW_CM_PER_MM = 0.7;            // Open-Meteo: 7 cm Schnee je 10 mm Wasser
+// Regen-Wettercodes als Schnee, wenn die gewählte Höhe über der Nullgradgrenze liegt
+const RAIN_TO_SNOW = { 51: 71, 53: 71, 55: 73, 56: 71, 57: 73, 61: 71, 63: 73, 65: 75, 66: 71, 67: 75, 80: 85, 81: 85, 82: 86 };
 
 // --- Vordefinierte Stationen ---
 const PRESET_STATIONS = [
@@ -413,7 +418,7 @@ async function loadForecast() {
     timezone: 'auto',
     wind_speed_unit: winter ? 'kmh' : 'kn',
   });
-  if (winter) params.set('past_days', 1);        // Vortag für „Neuschnee über Nacht“
+  if (winter) params.set('past_days', PAST_DAYS);   // Vorgeschichte für Tageskarten und Bewertung
   if (alt != null) params.set('elevation', alt); // Open-Meteo rechnet die Vorhersage auf diese Höhe um
   try {
     const resp = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`);
@@ -433,21 +438,45 @@ async function loadForecast() {
 
 function parseForecast(json, winter) {
   const h = json.hourly;
-  // Winter: Die Antwort beginnt am Vortag. Das Diagramm zeigt ab heute 0 Uhr,
-  // vom Vortag bleibt nur der Schneefall für die Tageskarten.
-  const skip = winter ? Math.max(0, h.time.findIndex(t => t.slice(0, 10) !== h.time[0].slice(0, 10))) : 0;
+  // Winter: Die Antwort beginnt PAST_DAYS Tage früher. Das Diagramm zeigt ab heute 0 Uhr,
+  // die Stunden davor bleiben als Vorgeschichte für Tageskarten und Bewertung (d.past).
+  let skip = 0;
+  for (let i = 1, days = 0; winter && i < h.time.length && days < PAST_DAYS; i++) {
+    if (h.time[i].slice(0, 10) !== h.time[i - 1].slice(0, 10)) { days++; skip = i; }
+  }
+  const snow = h.snowfall.slice(), code = h.weather_code.slice();
+  const wetBulb = h.wet_bulb_temperature_2m || h.temperature_2m;   // Taumaß: Schnee schmilzt erst über 0 °C Feuchtkugeltemperatur
+  let rain = null;
+  if (winter) {
+    // Flüssiger Anteil = Niederschlag ohne den Schnee (Schauer eingeschlossen)
+    rain = h.precipitation.map((p, i) => {
+      const wet = (p || 0) - (h.snowfall[i] || 0) / SNOW_CM_PER_MM;
+      return wet >= 0.05 ? wet : 0;
+    });
+    // Niederschlagsart auf die gewählte Höhe umrechnen: Die Modellzelle liegt oft tiefer als der Berg
+    // und meldet Regen, wo es über der Nullgradgrenze schneit (Zugspitze, Feldberg).
+    const zero = h.freezing_level_height;
+    for (let i = 0; i < rain.length; i++) {
+      if (rain[i] > 0 && zero && zero[i] != null && json.elevation >= zero[i]) {
+        snow[i] = (snow[i] || 0) + rain[i] * SNOW_CM_PER_MM;
+        rain[i] = 0;
+        if (RAIN_TO_SNOW[code[i]]) code[i] = RAIN_TO_SNOW[code[i]];
+      }
+    }
+  }
   const cut = a => (a ? a.slice(skip) : null);
   const times = h.time.slice(skip).map(parseLocalTime);
   return {
     times, N: times.length,
     temp: cut(h.temperature_2m), feel: cut(h.apparent_temperature),
-    code: cut(h.weather_code), isDay: cut(h.is_day),
+    code: cut(code), isDay: cut(h.is_day),
     wind: cut(h.wind_speed_10m), gust: cut(h.wind_gusts_10m), dir: cut(h.wind_direction_10m),
-    prob: cut(h.precipitation_probability), precip: cut(h.precipitation), snow: cut(h.snowfall),
+    prob: cut(h.precipitation_probability), precip: cut(h.precipitation), snow: cut(snow), rain: cut(rain),
+    wetBulb: winter ? cut(wetBulb) : null,
     sun: cut(h.direct_radiation), cloud: cut(h.cloud_cover), pressure: cut(h.pressure_msl),
     winter,
     windUnit: winter ? 'km/h' : 'kn',
-    snowPrev: winter ? h.snowfall.slice(0, skip) : [],
+    past: winter ? { n: skip, temp: h.temperature_2m.slice(0, skip), wetBulb: wetBulb.slice(0, skip), snow: snow.slice(0, skip), rain: rain.slice(0, skip) } : null,
     snowDepth: winter ? cut(h.snow_depth).map(v => (v == null ? null : v * 100)) : null,   // m → cm
     zeroLevel: cut(h.freezing_level_height),
     visibility: cut(h.visibility),
@@ -893,6 +922,34 @@ function renderSnowDepth(geo, d) {
   renderScale('depth-scale', ticks, yOf, H, v => fmtNum(v, 0));
 }
 
+// Wert einer Stunde, auch vor dem Diagrammbeginn (i < 0 = Vorgeschichte)
+const histAt = (d, key, i) => (i >= 0 ? d[key][i] : d.past[key][d.past.n + i]);
+const median = v => (v.length ? [...v].sort((a, b) => a - b)[v.length >> 1] : null);
+
+// Rückblick von 9 Uhr über 72 Stunden: Wie viel Neuschnee ist kalt geblieben,
+// wurde die Schneedecke angetaut oder verregnet?
+const HISTORY_HOURS = 72, COVER_CM = 10, THAW_LIGHT = 6, THAW_STRONG = 25, WET_LIGHT = 1, WET_STRONG = 5;
+function snowHistory(d, i9) {
+  const age = k => (k < 24 ? 1 : k < 48 ? 0.5 : 0.25);   // Älteres zählt weniger: die Piste wird jede Nacht gewalzt
+  let fresh = 0, freshCm = 0, fresh24 = 0, thaw = 0, wet = 0, newer = 0;
+  for (let k = 0; k < HISTORY_HOURS; k++) {
+    const T = histAt(d, 'temp', i9 - k);
+    if (T == null) break;
+    const snow = histAt(d, 'snow', i9 - k) || 0, rain = histAt(d, 'rain', i9 - k) || 0;
+    const wetBulb = histAt(d, 'wetBulb', i9 - k);
+    // Schnee zählt als frisch, wenn er kalt fiel und seither weder Tauwetter noch Regen kam
+    if (snow > 0 && T <= 1 && thaw < THAW_LIGHT && wet < WET_LIGHT) {
+      fresh += snow * age(k); freshCm += snow;
+      if (k < 24) fresh24 += snow;
+    }
+    // Tauwetter (Gradstunden der Feuchtkugeltemperatur über null) und Regen zählen,
+    // bis 10 cm jüngerer Schnee darüber liegen. Trockene Wärme taut nicht.
+    if (newer < COVER_CM) { thaw += Math.max(0, wetBulb != null ? wetBulb : T) * age(k); wet += rain * age(k); }
+    newer += snow;
+  }
+  return { fresh, freshCm, fresh24, thaw, wet };
+}
+
 // --- Tageskarten: Kennzahlen der Pistenzeit je Kalendertag ---
 function pisteDays(d) {
   const starts = dayStarts(d);
@@ -907,14 +964,18 @@ function pisteDays(d) {
     if (hours.length < PISTE_TO - PISTE_FROM + 1) return;   // angebrochener Tag
     const spans = hours.slice(1);   // Mengen gelten für die Stunde davor: zusammen 9–16 Uhr
     // Neuschnee über Nacht: Vortag 16 Uhr bis heute 9 Uhr. Vortag 17–23 Uhr, dann heute 0–9 Uhr.
-    const before = k > 0 ? d.snow.slice(s - 7, s) : d.snowPrev.slice(-7);
-    let night = before.reduce((a, v) => a + (v || 0), 0);
-    for (let i = s; i <= hours[0]; i++) night += d.snow[i] || 0;
+    let night = 0;
+    for (let i = s - 7; i <= hours[0]; i++) night += histAt(d, 'snow', i) || 0;
     out.push({
       t: d.times[s], noon: hours[12 - PISTE_FROM],
-      night, daySnow: sum(d.snow, spans), precip: sum(d.precip, spans),
+      ahead: k,   // 0 = heute
+      night, daySnow: sum(d.snow, spans), precip: sum(d.precip, spans), rain: sum(d.rain, spans),
+      // Schneefall bis 13 Uhr zählt für die Bewertung als Neuschnee des Tages
+      amSnow: spans.filter(i => d.times[i].h <= 13 && d.temp[i] <= 1).reduce((a, i) => a + (d.snow[i] || 0), 0),
+      hist: snowHistory(d, hours[0]),
+      visMed: median(pick(d.visibility, hours)),
       tMin: span(d.temp, hours, Math.min), tMax: span(d.temp, hours, Math.max),
-      feelMin: span(d.feel, hours, Math.min),
+      feelMin: span(d.feel, hours, Math.min), wetMax: span(d.wetBulb, hours, Math.max),
       gust: span(d.gust, hours, Math.max),
       sunH: pick(d.sunDur, spans).length ? sum(d.sunDur, spans) / 3600 : null, sunMax: spans.length,
       lowCloud: pick(d.cloudLow, hours).length ? sum(d.cloudLow, hours) / pick(d.cloudLow, hours).length : null,
@@ -928,12 +989,77 @@ function pisteDays(d) {
 // Einschätzung des Pistentags. Reihenfolge = Vorrang; die Schwellen stehen in CLAUDE.md.
 function pisteVerdict(p) {
   if (p.gust >= 70) return { text: 'Sturm', cls: 'storm' };                       // Lifte können stehen
-  if (p.precip >= 2 && p.daySnow < 1) return { text: 'Regen', cls: 'rain' };
+  if (p.rain >= 2 && p.daySnow < 1) return { text: 'Regen', cls: 'rain' };
   if (p.night >= 10) return { text: p.sunH >= 4 ? 'Powder und Sonne' : 'Powder', cls: 'powder' };
   if (p.daySnow >= 5) return { text: 'Schneefall', cls: 'snow' };
   if (p.sunH >= 5) return { text: 'Sonnig', cls: 'sun' };
   if (p.lowCloud >= 70 && p.sunH < 1) return { text: 'Trüb, flaches Licht', cls: 'flat' };
   return { text: 'Wechselhaft', cls: 'mixed' };
+}
+
+// Bewertung des Pistentags: 5 Punkte Grundwert, dazu Zu- und Abschläge mit Begründung, Ergebnis 0 bis 10.
+// Die Schwellen stehen in CLAUDE.md.
+const RATING_LEVELS = [[9, 'Sehr gut', 'top'], [7, 'Gut', 'good'], [4, 'Mittel', 'mid'], [0, 'Schlecht', 'bad']];
+function pisteRating(p) {
+  const why = [];
+  const add = (pts, text) => why.push({ pts, text });
+  const deg = v => `${fmtNum(v, 0)} °C`;
+  let cap = 10;
+
+  // Neuschnee, der kalt geblieben ist. Schnee von vorgestern zählt halb, der Tag davor ein Viertel.
+  const freshCm = p.hist.freshCm + p.amSnow, fresh24 = p.hist.fresh24 + p.amSnow;
+  if (freshCm >= 2) {
+    add(Math.min(3, (p.hist.fresh + p.amSnow) * 0.12), fresh24 >= 0.6 * freshCm
+      ? `${fmtNum(fresh24, 0)} cm Neuschnee` : `${fmtNum(freshCm, 0)} cm Neuschnee in drei Tagen`);
+  }
+
+  // Wärme in der Pistenzeit, gemessen an der Feuchtkugeltemperatur (in trockener Luft bleibt Schnee auch über 0 °C fest)
+  const soft = p.wetMax > 0.5, thawing = p.wetMax > 0;
+  if (p.wetMax <= -1) add(1, p.tMax <= 0 ? 'kalt genug, Schnee bleibt griffig' : 'trockene Luft, Schnee bleibt griffig');
+  else if (p.wetMax > 3) add(-2.5, `zu warm (bis ${deg(p.tMax)}): nasser Schnee`);
+  else if (soft) add(-1, `bis ${deg(p.tMax)}: Schnee wird weich`);
+  if (p.feelMin <= -20) add(-1, `sehr kalt, gefühlt bis ${deg(p.feelMin)}`);
+
+  // Vorgeschichte: Regen und Tauwetter, zusammen höchstens 2,5 Punkte Abzug
+  const wetPts = p.hist.wet >= WET_STRONG ? -2 : p.hist.wet >= WET_LIGHT ? -1 : 0;
+  let thawPts = p.hist.thaw >= THAW_STRONG ? -2 : p.hist.thaw >= THAW_LIGHT ? -1 : 0;
+  if (soft) thawPts /= 2;   // der warme Tag ist oben schon abgezogen
+  thawPts = Math.max(thawPts, -2.5 - wetPts);
+  if (wetPts) add(wetPts, thawing ? 'Regen davor: Schnee durchnässt' : 'Regen davor, jetzt gefroren: eisig');
+  if (thawPts) add(thawPts, thawing ? 'Tauwetter davor: Schnee durchfeuchtet' : 'nach Tauwetter gefroren: hart');
+
+  // Sicht. Der Sichtwert des Modells allein trägt nicht (oft niedrig trotz Sonne), deshalb zusammen mit tiefen Wolken.
+  if (p.visMed != null && p.visMed < 1000 && p.lowCloud >= 70 && p.daySnow < 3 && p.sunH < 2) add(-3, 'Nebel oder Wolken auf der Piste');
+  else if (p.sunH >= 2) add(Math.min(2, (p.sunH - 1) / 2), p.sunH >= 5 ? 'sonnig' : 'zeitweise Sonne');   // gleitend: 2 h = ½, 5 h = 2 Punkte
+  else if (p.daySnow >= 3) add(-0.5, 'Schneefall, mäßige Sicht');
+  else if (p.lowCloud >= 70 && p.sunH < 1) add(-1, 'trüb, flaches Licht');
+
+  // Wind und Regen: Sturm und Regen deckeln den Tag bei 3 Punkten
+  if (p.gust >= 70) { cap = 3; add(-3, 'Sturm: Lifte können stehen'); }
+  else if (p.gust >= 60) add(-2, 'stürmischer Wind');
+  else if (p.gust >= 45) add(-1, 'böiger Wind');
+  if (p.rain >= 2) { cap = 3; add(-3, 'Regen auf der Piste'); }
+  else if (p.rain >= 0.5) add(-1.5, 'etwas Regen');
+
+  const pts = clamp(Math.round(5 + why.reduce((a, w) => a + w.pts, 0)), 0, cap);
+  const [, text, cls] = RATING_LEVELS.find(l => pts >= l[0]);
+  why.sort((a, b) => Math.abs(b.pts) - Math.abs(a.pts));
+  return { pts, text, cls, why: why.filter(w => Math.abs(w.pts) >= 0.3).slice(0, 3) };
+}
+
+// Satz über den Karten: der beste der nächsten fünf Tage
+function bestDayText(days) {
+  const near = days.filter(x => x.p.ahead < TREND_FROM);
+  if (near.length < 2) return '';
+  const top = Math.max(...near.map(x => x.rate.pts));
+  const name = x => (x.p.ahead === 0 ? 'heute' : x.p.ahead === 1 ? 'morgen' : WEEKDAYS_LONG[x.p.t.dow]);
+  if (top < 4) return `Bis ${WEEKDAYS_LONG[near[near.length - 1].p.t.dow]} kein brauchbarer Pistentag in Sicht.`;
+  const best = near.filter(x => x.rate.pts === top);
+  const grade = `${best[0].rate.text}, ${top} von 10`;
+  if (best.length === near.length) return `Alle ${near.length} Tage gleich: ${grade}.`;
+  const names = best.map(name);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}` : names[0];
+  return `${best.length > 1 ? 'Beste Tage' : 'Bester Tag'}: ${list} (${grade}).`;
 }
 
 function renderDayCards(d) {
@@ -943,16 +1069,24 @@ function renderDayCards(d) {
   list.textContent = '';
   const cm = v => `${fmtNum(v, v < 10 ? 1 : 0)} cm`;
   const row = (k, v) => `<span class="dc-k">${k}</span><span>${v}</span>`;
-  pisteDays(d).forEach(p => {
-    const verdict = pisteVerdict(p);
+  const days = pisteDays(d).map(p => ({ p, verdict: pisteVerdict(p), rate: pisteRating(p) }));
+  $('day-best').textContent = bestDayText(days);
+  // Leiste über den Karten: alle Tage auf einen Blick (am Handy passen nur zwei Karten nebeneinander)
+  const strip = $('day-strip');
+  strip.textContent = '';
+  strip.hidden = days.length < 3;
+  days.forEach(({ p, verdict, rate }) => {
     const fresh = [p.night >= 0.5 ? `${cm(p.night)} über Nacht` : '', p.daySnow >= 0.5 ? `${cm(p.daySnow)} am Tag` : '']
       .filter(Boolean).join('<br>') || 'keiner';
     const card = document.createElement('button');
     card.type = 'button';
-    card.className = 'day-card v-' + verdict.cls;
+    card.className = `day-card v-${verdict.cls} r-${rate.cls}` + (p.ahead >= TREND_FROM ? ' is-trend' : '');
     card.innerHTML = `<span class="dc-head"><span class="dc-day">${WEEKDAYS[p.t.dow]} ${pad2(p.t.d)}.${pad2(p.t.mo)}.</span>`
       + `${p.code != null ? weatherIconSvg(p.code, true) : ''}</span>`
-      + `<span class="dc-verdict">${verdict.text}</span><span class="dc-grid">`
+      + `<span class="dc-rate"><span class="dc-rate-word">${rate.text}</span><span class="dc-rate-pts">${rate.pts} von 10</span></span>`
+      + `<span class="dc-verdict">${verdict.text}</span><span class="dc-why">`
+      + rate.why.map(w => `<span class="${w.pts > 0 ? 'why-plus' : 'why-minus'}"><i>${w.pts > 0 ? '+' : '−'}</i> ${w.text}</span>`).join('')
+      + '</span><span class="dc-grid">'
       + row('Neuschnee', fresh)
       + row('Temperatur', p.tMin == null ? '–'
         : fmtNum(p.tMin, 0) === fmtNum(p.tMax, 0) ? `${fmtNum(p.tMax, 0)} °C` : `${fmtNum(p.tMin, 0)} bis ${fmtNum(p.tMax, 0)} °C`)
@@ -962,6 +1096,14 @@ function renderDayCards(d) {
       + row('Nullgrad', p.zeroMax == null ? '–' : `bis ${fmtNum(Math.round(p.zeroMax / 50) * 50, 0)} m`)
       + '</span>';
     card.title = 'Antippen: Werte um 12 Uhr ablesen';
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = `day-chip r-${rate.cls}` + (p.ahead >= TREND_FROM ? ' is-trend' : '');
+    chip.innerHTML = `<span class="chip-day">${WEEKDAYS[p.t.dow]}</span><span class="chip-pts">${rate.pts}</span>`
+      + `<span class="chip-word">${rate.text}</span>`;
+    chip.setAttribute('aria-label', `${WEEKDAYS_LONG[p.t.dow]}, ${pad2(p.t.d)}.${pad2(p.t.mo)}.: ${rate.text}, ${rate.pts} von 10`);
+    chip.addEventListener('click', () => card.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' }));
+    strip.appendChild(chip);
     card.addEventListener('click', () => {
       state.hover = null;
       state.pinned = p.noon;
@@ -971,7 +1113,9 @@ function renderDayCards(d) {
     list.appendChild(card);
   });
   $('day-note').textContent = `Pistenzeit ${PISTE_FROM}–${PISTE_TO} Uhr auf ${fmtNum(d.elevation, 0)} m. `
-    + `Über Nacht heißt: seit ${PISTE_TO} Uhr am Vortag.`;
+    + `Über Nacht heißt: seit ${PISTE_TO} Uhr am Vortag. `
+    + 'Die Bewertung rechnet aus Wetter und Schnee der letzten drei Tage; Pistenpflege, Kunstschnee und Liftbetrieb kennt sie nicht.'
+    + (days.some(x => x.p.ahead >= TREND_FROM) ? ' Ab dem sechsten Tag ist sie nur eine Tendenz.' : '');
 }
 
 // --- Höhe der Vorhersage ---
