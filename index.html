@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#eef2f5">
   <title>Vorhersagediagramm</title>
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
   <div id="app">
@@ -80,11 +80,13 @@
       <p class="radar-note" id="radar-note"></p>
     </details>
 
-    <!-- Winter-Fassung: ein Kärtchen je Tag für die Pistenzeit -->
+    <!-- Winter-Fassung: Tagesübersicht für die Pistenzeit, eine Spalte je Tag -->
     <section class="days" id="day-cards" aria-label="Pistentage" hidden>
       <p class="day-best" id="day-best"></p>
-      <div class="day-strip" id="day-strip" aria-label="Bewertung der Pistentage im Überblick"></div>
-      <div class="day-list" id="day-list"></div>
+      <div class="day-wrap">
+        <div class="day-scroll" id="day-scroll"><table class="day-table" id="day-table"></table></div>
+        <div class="day-detail" id="day-detail"></div>
+      </div>
       <p class="day-note" id="day-note"></p>
     </section>
 
@@ -147,13 +149,13 @@
         </section>
 
         <section class="panel" id="panel-sun">
-          <h2 class="caption"><span class="cap">Sonne: Direktstrahlung in W/m²</span></h2>
+          <h2 class="caption"><span class="cap"><span id="sun-cap">Sonne: Direktstrahlung in W/m²</span> <span class="legend" id="sun-note"></span></span></h2>
           <div class="row"><div class="scale" id="sun-scale"></div><div class="track" id="sun-track"></div></div>
         </section>
 
         <section class="panel" id="panel-cloud">
           <h2 class="caption"><span class="cap">Bewölkung in %
-            <span class="legend" id="cloud-legend" hidden><i class="key key-cloud"></i>gesamt <i class="key key-cloud-low"></i>tiefe Wolken</span></span></h2>
+            <span class="legend" id="cloud-legend" hidden><i class="key key-cloud"></i>tiefe Wolken <i class="key key-cloud-all"></i>gesamt, auch dünne hohe Wolken</span></span></h2>
           <div class="row"><div class="scale" id="cloud-scale"></div><div class="track" id="cloud-track"></div></div>
         </section>
 
@@ -181,8 +183,8 @@
     </footer>
   </div>
 
-  <script src="weather-icons.js?v=7"></script>
-  <script src="radar.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="weather-icons.js?v=8"></script>
+  <script src="radar.js?v=8"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

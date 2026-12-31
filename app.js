@@ -26,11 +26,15 @@ const HOURLY_VARS = [
 ];
 
 // Nur in der Winter-Fassung zusätzlich abgerufen
-const HOURLY_WINTER = ['snow_depth', 'freezing_level_height', 'visibility', 'cloud_cover_low', 'sunshine_duration', 'wet_bulb_temperature_2m'];
+const HOURLY_WINTER = ['snow_depth', 'freezing_level_height', 'visibility', 'cloud_cover_low', 'direct_normal_irradiance', 'wet_bulb_temperature_2m'];
 const PISTE_FROM = 9, PISTE_TO = 16;   // Pistenzeit der Tageskarten (Uhr)
 const PAST_DAYS = 3;                   // Vorgeschichte der Winter-Fassung: Neuschnee, Tauwetter, Regen der letzten Tage
 const TREND_FROM = 5;                  // ab dem sechsten Tag gilt die Bewertung nur als Tendenz
 const SNOW_CM_PER_MM = 0.7;            // Open-Meteo: 7 cm Schnee je 10 mm Wasser
+// Sonnenschein aus der Direktstrahlung auf die sonnenzugewandte Fläche: ab 120 W/m² zählt die Stunde anteilig,
+// ab 450 W/m² voll. Die Sonnenscheindauer des Modells zählt schon ab etwa 180 W/m² voll, also auch bei
+// einem Viertel der Strahlung eines klaren Wintertags (6 Sonnenstunden bei 86 % Bewölkung und Schauern).
+const SUN_DNI_MIN = 120, SUN_DNI_FULL = 450;
 // Regen-Wettercodes als Schnee, wenn die gewählte Höhe über der Nullgradgrenze liegt
 const RAIN_TO_SNOW = { 51: 71, 53: 71, 55: 73, 56: 71, 57: 73, 61: 71, 63: 73, 65: 75, 66: 71, 67: 75, 80: 85, 81: 85, 82: 86 };
 
@@ -58,6 +62,7 @@ const PRESET_STATIONS = [
 
 // Skigebiete für die Winter-Fassung. Ort und Talhöhe aus der Open-Meteo-Ortssuche,
 // Berghöhe = oberste Liftstation laut Betreiber, auf 10 m gerundet.
+// Sportgastein kennt die Ortssuche nicht: Lage aus OpenStreetMap, Talhöhe = Talstation.
 const SKI_RESORTS = [
   { name: 'Sölden', lat: 46.967, lon: 11.008, tal: 1370, berg: 3340 },
   { name: 'Obergurgl', lat: 46.87, lon: 11.027, tal: 1930, berg: 3080 },
@@ -74,6 +79,9 @@ const SKI_RESORTS = [
   { name: 'Obertauern', lat: 47.2496, lon: 13.5577, tal: 1770, berg: 2310 },
   { name: 'Schladming', lat: 47.3929, lon: 13.687, tal: 740, berg: 2020 },
   { name: 'Flachau', lat: 47.3441, lon: 13.3915, tal: 910, berg: 1980 },
+  { name: 'Bad Gastein (Stubnerkogel)', lat: 47.1155, lon: 13.1347, tal: 1080, berg: 2230 },
+  { name: 'Bad Hofgastein (Schlossalm)', lat: 47.1727, lon: 13.0987, tal: 860, berg: 2300 },
+  { name: 'Sportgastein', lat: 47.0609, lon: 13.0586, tal: 1590, berg: 2650 },
   { name: 'Kühtai', lat: 47.2135, lon: 11.0231, tal: 2020, berg: 2520 },
   { name: 'Garmisch-Partenkirchen (Zugspitze)', lat: 47.4921, lon: 11.0958, tal: 700, berg: 2720 },
   { name: 'Oberstdorf', lat: 47.4072, lon: 10.2794, tal: 820, berg: 2220 },
@@ -109,6 +117,8 @@ const state = {
   pinned: null,    // angetippte Stunde (Index) oder null = jetzt
   hover: null,     // Stunde unter dem Mauszeiger
   markers: [],     // Punkte auf den Kurven, folgen dem Cursor
+  dayRows: [],     // Winter: Pistentage der Übersicht (Kennzahlen, Einschätzung, Bewertung)
+  daySel: -1,      // gewählte Spalte der Übersicht
   requestId: 0,
   searchId: 0,
   lastWidth: 0,
@@ -306,10 +316,39 @@ async function searchLocation(query, pickFirst = false) {
       station: { name: r.name, lat: r.latitude, lon: r.longitude, elev: r.elevation },
     }));
     if (pickFirst && results.length) { selectStation(results[0].station); return; }
-    showResults(results.length ? results : [{ label: `Kein Ort gefunden für „${query}“` }]);
+    if (!results.length && pickFirst) { searchOsm(query, true); return; }
+    showResults(results.length ? results
+      : [{ label: `„${query}“ in OpenStreetMap suchen`, action: () => searchOsm(query) }]);
   } catch (e) {
     console.error('Geocoding error:', e);
     if (id === state.searchId) showResults([{ label: 'Ortssuche nicht erreichbar' }]);
+  }
+}
+
+// Zweite Suche für Namen, die Open-Meteo nicht kennt (Weiler, Almen, Skigebiete wie Sportgastein).
+// Nur auf Antippen oder Enter: Nominatim erlaubt keine Suche bei jedem Tastendruck.
+async function searchOsm(query, pickFirst = false) {
+  const id = ++state.searchId;
+  showResults([{ label: 'OpenStreetMap wird durchsucht …' }]);
+  try {
+    const resp = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=jsonv2&limit=8&accept-language=de`);
+    const data = await resp.json();
+    if (id !== state.searchId) return;
+    const seen = new Set();
+    const results = [];
+    (Array.isArray(data) ? data : []).forEach(r => {
+      const parts = String(r.display_name || '').split(', ').filter(p => !/^\d[\d -]*$/.test(p));   // ohne Postleitzahl
+      const name = r.name || parts[0];
+      const label = [name].concat(parts.filter(p => p !== name).slice(-2)).join(', ');
+      if (!name || seen.has(label) || !Number.isFinite(+r.lat) || !Number.isFinite(+r.lon)) return;
+      seen.add(label);
+      results.push({ label, station: { name, lat: +r.lat, lon: +r.lon } });
+    });
+    if (pickFirst && results.length) { selectStation(results[0].station); return; }
+    showResults(results.length ? results.slice(0, 6) : [{ label: `Kein Ort gefunden für „${query}“` }]);
+  } catch (e) {
+    console.error('OSM search error:', e);
+    if (id === state.searchId) showResults([{ label: 'OpenStreetMap-Suche nicht erreichbar' }]);
   }
 }
 
@@ -464,6 +503,19 @@ function parseForecast(json, winter) {
       }
     }
   }
+  // Sonnenschein in Minuten je Stunde, geschätzt aus der Direktstrahlung (siehe SUN_DNI_MIN)
+  const sunMin = winter
+    ? h.direct_normal_irradiance.map(v => (v == null ? null : 60 * clamp((v - SUN_DNI_MIN) / (SUN_DNI_FULL - SUN_DNI_MIN), 0, 1)))
+    : null;
+  if (sunMin) {
+    // Das Wettersymbol folgt am Tag der Sonne: Hinter dünnen hohen Wolken meldet das Modell „bedeckt“,
+    // obwohl die Sonne scheint. Es wird nur aufgehellt, nie verdunkelt (tief stehende Sonne ist schwach).
+    for (let i = 0; i < code.length; i++) {
+      if (h.is_day[i] !== 1 || sunMin[i] == null) continue;
+      if ((code[i] === 2 || code[i] === 3) && sunMin[i] >= 45) code[i] = 1;
+      else if (code[i] === 3 && sunMin[i] >= 20) code[i] = 2;
+    }
+  }
   const cut = a => (a ? a.slice(skip) : null);
   const times = h.time.slice(skip).map(parseLocalTime);
   return {
@@ -481,7 +533,7 @@ function parseForecast(json, winter) {
     zeroLevel: cut(h.freezing_level_height),
     visibility: cut(h.visibility),
     cloudLow: cut(h.cloud_cover_low),
-    sunDur: cut(h.sunshine_duration),
+    sunMin: cut(sunMin),
     utcOffset: json.utc_offset_seconds || 0,
     tzName: json.timezone,
     tzAbbr: json.timezone_abbreviation,
@@ -529,7 +581,8 @@ function render() {
   $('cloud-legend').hidden = !winter;
   $('wind-cap').textContent = winter ? 'Wind in km/h' : 'Wind in Knoten';
   renderAltbar();
-  renderDayCards(d);
+  const days = winter ? pisteDays(d) : [];
+  renderDayTable(d, days);
 
   // Bis 4 Tage passt alles in die Breite; 7/15 Tage werden bei Bedarf gescrollt
   const scroll = $('diagram-scroll');
@@ -558,7 +611,9 @@ function render() {
   const every = step === 1 ? 'je Stunde' : `je ${step} Stunden`;
   $('weather-note').textContent = `ein Symbol ${every}`;
   $('precip-note').textContent = step >= 3 ? `Zahlen: Summe ${every}` : '';
-  $('snow-note').textContent = step >= 3 ? `Zahlen: Summe ${every}` : '';
+  $('snow-note').textContent = winter ? 'Zahlen: Summe über Nacht und am Tag' : step >= 3 ? `Zahlen: Summe ${every}` : '';
+  $('sun-cap').textContent = winter ? 'Sonnenschein in Minuten je Stunde' : 'Sonne: Direktstrahlung in W/m²';
+  $('sun-note').textContent = winter ? 'Zahlen: Stunden in der Pistenzeit' : '';
 
   renderDayAxis(geo, d);
   renderHourAxis(geo, d, 'hour-labels');
@@ -568,8 +623,10 @@ function render() {
   renderWind(geo, d);
   renderBarPanel(geo, d, { id: 'prob', values: d.prob, max: 100, cls: 'bar-prob' });
   renderBarPanel(geo, d, { id: 'precip', values: d.precip, minMax: 1, cls: 'bar-precip', sums: step >= 3 });
-  if (hasSnow) renderBarPanel(geo, d, { id: 'snow', values: d.snow, minMax: 0.5, cls: 'bar-snow', sums: step >= 3 });
-  renderBarPanel(geo, d, { id: 'sun', values: d.sun, minMax: 100, cls: 'bar-sun' });
+  // Winter: Die Zahlen über Schnee und Sonne sind die der Tagesübersicht (gleiche Fenster, gleiche Werte)
+  if (hasSnow) renderBarPanel(geo, d, { id: 'snow', values: d.snow, minMax: 0.5, cls: 'bar-snow', sums: !winter && step >= 3, labels: winter ? snowLabels(geo, d, days) : null });
+  if (winter) renderBarPanel(geo, d, { id: 'sun', values: d.sunMin, max: 60, cls: 'bar-sun', labels: sunLabels(geo, days) });
+  else renderBarPanel(geo, d, { id: 'sun', values: d.sun, minMax: 100, cls: 'bar-sun' });
   renderCloud(geo, d);
   if (winter) {
     renderZeroLevel(geo, d);
@@ -590,8 +647,17 @@ function prepareTrack(id) {
   return { track, svg, W, H };
 }
 
-// Senkrechte Linien: Tagesgrenzen immer, Stundenraster optional
-function drawTimeGrid(svg, geo, d, H, withHours) {
+// Senkrechte Linien: Tagesgrenzen immer, Stundenraster optional. Winter: Pistenzeit hell hinterlegt.
+function drawTimeGrid(svg, geo, d, H, withHours, band = true) {
+  if (d.winter && band) {
+    let p = '';
+    for (let i = 0; i < geo.N; i++) {
+      if (d.times[i].h !== PISTE_FROM) continue;
+      const x0 = geo.x(i).toFixed(1), x1 = geo.x(Math.min(i + PISTE_TO - PISTE_FROM, geo.N - 1)).toFixed(1);
+      p += `M${x0} 0H${x1}V${H}H${x0}Z`;
+    }
+    if (p) svgEl('path', { d: p, class: 'piste-band' }, svg);
+  }
   let hours = '', days = '';
   for (let i = 1; i < geo.N; i++) {
     const h = d.times[i].h;
@@ -657,7 +723,7 @@ function slotWindows(geo, d) {
 // --- Zeitachsen ---
 function renderDayAxis(geo, d) {
   const { track, svg, H } = prepareTrack('day-labels');
-  drawTimeGrid(svg, geo, d, H, false);
+  drawTimeGrid(svg, geo, d, H, false, false);
   const starts = dayStarts(d);
   starts.forEach((s, k) => {
     const last = k + 1 === starts.length;
@@ -811,9 +877,9 @@ function renderWind(geo, d) {
 }
 
 // --- Balken (Wert der vorangehenden Stunde) ---
-function renderBarPanel(geo, d, { id, values, max, minMax = 1, cls, sums }) {
+function renderBarPanel(geo, d, { id, values, max, minMax = 1, cls, sums, labels }) {
   const { svg, W, H } = prepareTrack(id + '-track');
-  const top = sums ? 14 : 3;   // oben Platz für die Summenzahlen
+  const top = sums || labels ? 14 : 3;   // oben Platz für die Summenzahlen
   const valid = values.filter(v => v != null);
   const vmax = max || niceBarMax(Math.max(minMax, ...valid));
   const yOf = v => H - (v / vmax) * (H - top);
@@ -833,6 +899,9 @@ function renderBarPanel(geo, d, { id, values, max, minMax = 1, cls, sums }) {
   });
   if (p) svgEl('path', { d: p, class: cls }, svg);
   if (sums) drawWindowSums(svg, geo, d, values);
+  if (labels) labels.forEach(l => {
+    svgEl('text', { x: clamp(l.x, 9, geo.W - 9), y: 10.5, class: 'sum', 'text-anchor': 'middle' }, svg).textContent = l.text;
+  });
 
   const digits = v => (v > 0 && v < 1 ? (v < 0.5 ? 2 : 1) : v % 1 ? 1 : 0);
   renderScale(id + '-scale', ticks, yOf, H, v => fmtNum(v, digits(v)));
@@ -851,14 +920,39 @@ function drawWindowSums(svg, geo, d, values) {
   });
 }
 
+// Winter: Zahlen über den Schnee- und Sonnenbalken. Fenster und Werte sind die der Tagesübersicht.
+const fmtSnowSum = v => (v < 0.1 ? '' : fmtNum(v, v < 10 ? 1 : 0));
+function snowLabels(geo, d, days) {
+  const out = [];
+  days.forEach(p => {
+    out.push({ x: (Math.max(0, geo.x(p.s - 8)) + geo.x(p.i9)) / 2, text: fmtSnowSum(p.night) });   // Vortag 16 Uhr bis 9 Uhr
+    out.push({ x: (geo.x(p.i9) + geo.x(p.i16)) / 2, text: fmtSnowSum(p.daySnow) });                 // Pistenzeit
+  });
+  if (days.length) {   // Abend nach der letzten Pistenzeit: zählt für den Tag nach dem Diagramm
+    const last = days[days.length - 1];
+    let rest = 0;
+    for (let i = last.i16 + 1; i < d.N; i++) rest += d.snow[i] || 0;
+    out.push({ x: (geo.x(last.i16) + geo.x(d.N - 1)) / 2, text: fmtSnowSum(rest) });
+  }
+  return out.filter(l => l.text);
+}
+const sunLabels = (geo, days) => days.filter(p => p.sunH >= 0.5)
+  .map(p => ({ x: (geo.x(p.i9) + geo.x(p.i16)) / 2, text: `${fmtNum(p.sunH, 0)} h` }));
+
 // --- Bewölkung (Momentanwert → Fläche) ---
 function renderCloud(geo, d) {
   const { svg, W, H } = prepareTrack('cloud-track');
   const yOf = v => 2 + (1 - v / 100) * (H - 2);
   drawValueGrid(svg, W, [100, 50], yOf);
   drawTimeGrid(svg, geo, d, H, true);
-  drawLine(svg, geo, d.cloud, yOf, 'line-cloud', H);
-  if (d.winter && d.cloudLow) drawLine(svg, geo, d.cloudLow, yOf, 'line-cloud-low');   // Wolken am Berg: Nebel, flaches Licht
+  if (d.winter && d.cloudLow) {
+    // Winter: Die Fläche zeigt die tiefen Wolken (sie verdecken Sonne und Sicht), die Gesamtbewölkung ist nur
+    // eine Linie: Dünne hohe Wolken zählen dort voll mit, lassen die Sonne aber durch.
+    drawLine(svg, geo, d.cloudLow, yOf, 'line-cloud', H);
+    drawLine(svg, geo, d.cloud, yOf, 'line-cloud-all');
+  } else {
+    drawLine(svg, geo, d.cloud, yOf, 'line-cloud', H);
+  }
   addMarker(svg, 'mk-cloud', d.cloud, yOf);
   renderScale('cloud-scale', H >= 34 ? [100, 50, 0] : [100, 0], yOf, H, v => fmtNum(v, 0));
 }
@@ -968,6 +1062,7 @@ function pisteDays(d) {
     for (let i = s - 7; i <= hours[0]; i++) night += histAt(d, 'snow', i) || 0;
     out.push({
       t: d.times[s], noon: hours[12 - PISTE_FROM],
+      s, i9: hours[0], i16: hours[hours.length - 1],
       ahead: k,   // 0 = heute
       night, daySnow: sum(d.snow, spans), precip: sum(d.precip, spans), rain: sum(d.rain, spans),
       // Schneefall bis 13 Uhr zählt für die Bewertung als Neuschnee des Tages
@@ -977,7 +1072,7 @@ function pisteDays(d) {
       tMin: span(d.temp, hours, Math.min), tMax: span(d.temp, hours, Math.max),
       feelMin: span(d.feel, hours, Math.min), wetMax: span(d.wetBulb, hours, Math.max),
       gust: span(d.gust, hours, Math.max),
-      sunH: pick(d.sunDur, spans).length ? sum(d.sunDur, spans) / 3600 : null, sunMax: spans.length,
+      sunH: pick(d.sunMin, spans).length ? sum(d.sunMin, spans) / 60 : null, sunMax: spans.length,
       lowCloud: pick(d.cloudLow, hours).length ? sum(d.cloudLow, hours) / pick(d.cloudLow, hours).length : null,
       zeroMax: span(d.zeroLevel, hours, Math.max),
       code: pick(d.code, hours).length ? pickWindowCode(pick(d.code, hours)) : null,
@@ -1010,7 +1105,7 @@ function pisteRating(p) {
   const freshCm = p.hist.freshCm + p.amSnow, fresh24 = p.hist.fresh24 + p.amSnow;
   if (freshCm >= 2) {
     add(Math.min(3, (p.hist.fresh + p.amSnow) * 0.12), fresh24 >= 0.6 * freshCm
-      ? `${fmtNum(fresh24, 0)} cm Neuschnee` : `${fmtNum(freshCm, 0)} cm Neuschnee in drei Tagen`);
+      ? `${fmtNum(fresh24, 0)} cm Neuschnee seit dem Vortag` : `${fmtNum(freshCm, 0)} cm Neuschnee in drei Tagen`);
   }
 
   // Wärme in der Pistenzeit, gemessen an der Feuchtkugeltemperatur (in trockener Luft bleibt Schnee auch über 0 °C fest)
@@ -1062,61 +1157,83 @@ function bestDayText(days) {
   return `${best.length > 1 ? 'Beste Tage' : 'Bester Tag'}: ${list} (${grade}).`;
 }
 
-function renderDayCards(d) {
+// --- Tagesübersicht: eine Spalte je Pistentag, jede Kennzahl in ihrer Zeile ---
+const dayNum = (v, fmt = x => fmtNum(x, 0)) => (v == null ? '–' : fmt(v));
+// Zeilentitel, Zusatz mit Einheit, Wert
+const DAY_ROWS = [
+  ['Neuschnee', 'über Nacht, cm', p => fmtSnowSum(p.night) || '–'],
+  ['Neuschnee', 'am Tag, cm', p => fmtSnowSum(p.daySnow) || '–'],
+  ['Temperatur', 'höchstens, °C', p => dayNum(p.tMax)],
+  ['Temperatur', 'mindestens, °C', p => dayNum(p.tMin)],
+  ['gefühlt', 'mindestens, °C', p => dayNum(p.feelMin)],
+  ['Böen', 'höchstens, km/h', p => dayNum(p.gust)],
+  ['Sonne', 'Stunden', p => dayNum(p.sunH)],
+  ['Nullgradgrenze', 'höchstens, m', p => dayNum(p.zeroMax, v => fmtNum(Math.round(v / 50) * 50, 0))],
+];
+
+function renderDayTable(d, pdays) {
   $('day-cards').hidden = !d.winter;
+  const days = pdays.map(p => ({ p, verdict: pisteVerdict(p), rate: pisteRating(p) }));
+  state.dayRows = days;
+  state.daySel = -1;   // refreshCursor() wählt die Spalte neu
   if (!d.winter) return;
-  const list = $('day-list');
-  list.textContent = '';
-  const cm = v => `${fmtNum(v, v < 10 ? 1 : 0)} cm`;
-  const row = (k, v) => `<span class="dc-k">${k}</span><span>${v}</span>`;
-  const days = pisteDays(d).map(p => ({ p, verdict: pisteVerdict(p), rate: pisteRating(p) }));
   $('day-best').textContent = bestDayText(days);
-  // Leiste über den Karten: alle Tage auf einen Blick (am Handy passen nur zwei Karten nebeneinander)
-  const strip = $('day-strip');
-  strip.textContent = '';
-  strip.hidden = days.length < 3;
-  days.forEach(({ p, verdict, rate }) => {
-    const fresh = [p.night >= 0.5 ? `${cm(p.night)} über Nacht` : '', p.daySnow >= 0.5 ? `${cm(p.daySnow)} am Tag` : '']
-      .filter(Boolean).join('<br>') || 'keiner';
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = `day-card v-${verdict.cls} r-${rate.cls}` + (p.ahead >= TREND_FROM ? ' is-trend' : '');
-    card.innerHTML = `<span class="dc-head"><span class="dc-day">${WEEKDAYS[p.t.dow]} ${pad2(p.t.d)}.${pad2(p.t.mo)}.</span>`
-      + `${p.code != null ? weatherIconSvg(p.code, true) : ''}</span>`
-      + `<span class="dc-rate"><span class="dc-rate-word">${rate.text}</span><span class="dc-rate-pts">${rate.pts} von 10</span></span>`
-      + `<span class="dc-verdict">${verdict.text}</span><span class="dc-why">`
-      + rate.why.map(w => `<span class="${w.pts > 0 ? 'why-plus' : 'why-minus'}"><i>${w.pts > 0 ? '+' : '−'}</i> ${w.text}</span>`).join('')
-      + '</span><span class="dc-grid">'
-      + row('Neuschnee', fresh)
-      + row('Temperatur', p.tMin == null ? '–'
-        : fmtNum(p.tMin, 0) === fmtNum(p.tMax, 0) ? `${fmtNum(p.tMax, 0)} °C` : `${fmtNum(p.tMin, 0)} bis ${fmtNum(p.tMax, 0)} °C`)
-      + row('gefühlt', p.feelMin == null ? '–' : `bis ${fmtNum(p.feelMin, 0)} °C`)
-      + row('Böen', p.gust == null ? '–' : `bis ${fmtNum(p.gust, 0)} km/h`)
-      + row('Sonne', p.sunH == null ? '–' : `${fmtNum(p.sunH, 0)} von ${p.sunMax} Stunden`)
-      + row('Nullgrad', p.zeroMax == null ? '–' : `bis ${fmtNum(Math.round(p.zeroMax / 50) * 50, 0)} m`)
-      + '</span>';
-    card.title = 'Antippen: Werte um 12 Uhr ablesen';
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = `day-chip r-${rate.cls}` + (p.ahead >= TREND_FROM ? ' is-trend' : '');
-    chip.innerHTML = `<span class="chip-day">${WEEKDAYS[p.t.dow]}</span><span class="chip-pts">${rate.pts}</span>`
-      + `<span class="chip-word">${rate.text}</span>`;
-    chip.setAttribute('aria-label', `${WEEKDAYS_LONG[p.t.dow]}, ${pad2(p.t.d)}.${pad2(p.t.mo)}.: ${rate.text}, ${rate.pts} von 10`);
-    chip.addEventListener('click', () => card.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' }));
-    strip.appendChild(chip);
-    card.addEventListener('click', () => {
-      state.hover = null;
-      state.pinned = p.noon;
-      refreshCursor();
-      keepCursorVisible();
-    });
-    list.appendChild(card);
-  });
-  $('day-note').textContent = `Pistenzeit ${PISTE_FROM}–${PISTE_TO} Uhr auf ${fmtNum(d.elevation, 0)} m. `
-    + `Über Nacht heißt: seit ${PISTE_TO} Uhr am Vortag. `
+  const date = p => `${pad2(p.t.d)}.${pad2(p.t.mo)}.`;
+  const label = (a, b) => `<th scope="row"><span class="dt-k">${a}</span><span class="dt-u">${b}</span></th>`;
+  const cells = fn => days.map((x, k) => { const [cls, html] = fn(x); return `<td data-k="${k}"${cls ? ` class="${cls}"` : ''}>${html}</td>`; }).join('');
+  $('day-cards').style.setProperty('--days', days.length);
+  $('day-table').innerHTML = '<caption class="sr-only">Pistentage: Bewertung und Kennzahlen je Tag</caption><thead><tr><th></th>'
+    + days.map(({ p, rate }, k) => `<th scope="col" data-k="${k}"><button type="button" class="dt-day" aria-pressed="false" `
+      + `aria-label="${WEEKDAYS_LONG[p.t.dow]}, ${date(p)}: ${rate.text}, ${rate.pts} von 10">`
+      + `<span class="dt-wd">${WEEKDAYS[p.t.dow]}</span><span class="dt-date">${date(p)}</span></button></th>`).join('')
+    + `</tr></thead><tbody><tr class="dt-rate">${label('Bewertung', 'von 10 Punkten')}`
+    + cells(x => [`r-${x.rate.cls}` + (x.p.ahead >= TREND_FROM ? ' is-trend' : ''),   // ab dem sechsten Tag nur Tendenz
+      `<span class="chip-pts">${x.rate.pts}</span><span class="chip-word">${x.rate.text}</span>`])
+    + `</tr><tr class="dt-wx">${label('Wetter', `${PISTE_FROM}–${PISTE_TO} Uhr`)}`
+    + cells(x => ['', x.p.code != null ? weatherIconSvg(x.p.code, true) : ''])
+    + '</tr>' + DAY_ROWS.map(([a, b, fmt]) => `<tr>${label(a, b)}${cells(x => ['', fmt(x.p)])}</tr>`).join('') + '</tbody>';
+  $('day-note').textContent = `Pistenzeit ${PISTE_FROM}–${PISTE_TO} Uhr auf ${fmtNum(d.elevation, 0)} m, im Diagramm hell hinterlegt. `
+    + `Über Nacht heißt: seit ${PISTE_TO} Uhr am Vortag. Sonnenstunden ohne Bergschatten. `
     + 'Die Bewertung rechnet aus Wetter und Schnee der letzten drei Tage; Pistenpflege, Kunstschnee und Liftbetrieb kennt sie nicht.'
     + (days.some(x => x.p.ahead >= TREND_FROM) ? ' Ab dem sechsten Tag ist sie nur eine Tendenz.' : '');
 }
+
+// Markiert die Spalte des Tages, auf dem der Ablese-Cursor steht, und nennt darunter die Gründe der Bewertung
+function syncDayTable(i) {
+  const d = state.data, days = state.dayRows;
+  if (!d.winter || !days.length) return;
+  const t = d.times[i];
+  const k = Math.max(0, days.findIndex(x => x.p.t.d === t.d && x.p.t.mo === t.mo));
+  if (k === state.daySel) return;
+  state.daySel = k;
+  const table = $('day-table');
+  table.querySelectorAll('.is-sel').forEach(el => el.classList.remove('is-sel'));
+  table.querySelectorAll(`[data-k="${k}"]`).forEach(el => el.classList.add('is-sel'));
+  table.querySelectorAll('.dt-day').forEach((b, n) => b.setAttribute('aria-pressed', String(n === k)));
+  // Spalte in den sichtbaren Teil der Tabelle holen: nur waagerecht, die Seite bleibt stehen
+  const scroll = $('day-scroll'), th = table.querySelector(`thead [data-k="${k}"]`);
+  const left = th.offsetLeft - table.querySelector('thead th').offsetWidth, right = th.offsetLeft + th.offsetWidth;
+  if (left < scroll.scrollLeft) scroll.scrollLeft = left;
+  else if (right > scroll.scrollLeft + scroll.clientWidth) scroll.scrollLeft = right - scroll.clientWidth;
+  const { p, verdict, rate } = days[k];
+  $('day-detail').innerHTML = `<p class="dd-head"><strong>${WEEKDAYS_LONG[p.t.dow]}, ${pad2(p.t.d)}.${pad2(p.t.mo)}.</strong>`
+    + `<span class="dd-rate r-${rate.cls}">${rate.text}, ${rate.pts} von 10${p.ahead >= TREND_FROM ? ' (Tendenz)' : ''}</span>`
+    + `<span class="dd-verdict v-${verdict.cls}">${verdict.text}</span></p><ul class="dd-why">`
+    + (rate.why.length ? rate.why.map(w => `<li class="${w.pts > 0 ? 'why-plus' : 'why-minus'}"><i>${w.pts > 0 ? '+' : '−'}</i> ${w.text}</li>`).join('')
+      : '<li>keine besonderen Einflüsse</li>')
+    + '</ul>';
+}
+
+// Tag antippen: Werte um 12 Uhr ablesen
+$('day-table').addEventListener('click', e => {
+  const cell = e.target.closest('[data-k]');
+  const x = cell && state.dayRows[+cell.dataset.k];
+  if (!x) return;
+  state.hover = null;
+  state.pinned = x.p.noon;
+  refreshCursor();
+  keepCursorVisible();
+});
 
 // --- Höhe der Vorhersage ---
 const midAltitude = s => Math.round((s.tal + s.berg) / 2 / 50) * 50;
@@ -1223,6 +1340,7 @@ function refreshCursor() {
     m.c.setAttribute('cy', m.yOf(v).toFixed(1));
   });
   updateReadout(i, isNow);
+  syncDayTable(i);
 }
 
 function updateReadout(i, isNow) {
@@ -1248,7 +1366,7 @@ function updateReadout(i, isNow) {
       ['Schneehöhe', `${fmtNum(d.snowDepth[i], 0)} cm`],
       ['Nullgradgrenze', `${fmtNum(zero == null ? null : Math.round(zero / 10) * 10, 0)} m`],
       ['Sicht', fmtVisibility(d.visibility[i])],
-      ['Sonne', `${fmtNum(d.sun[i], 0)} W/m²`],
+      ['Sonne', `${fmtNum(d.sunMin[i], 0)} min`],
       ['Bewölkung', `${fmtNum(d.cloud[i], 0)} %, tief ${fmtNum(d.cloudLow[i], 0)} %`],
     );
   } else {
